@@ -288,9 +288,12 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
         service_info: bluetooth.BluetoothServiceInfoBleak,
     ) -> None:
         """Handle Bluetooth stack unavailable notifications without flapping during HA connections."""
+        if self._client.is_connected:
+            # The light stops advertising while HA holds the BLE link, so ignore
+            # unavailable callbacks triggered during HA's own connection window.
+            return
         self._bt_available = False
-        if not self._client.is_connected:
-            self.async_update_listeners()
+        self.async_update_listeners()
 
     async def _async_update_data(self) -> LightState:
         """Connect on demand, poll read-only state, sync clock if drifting, and disconnect."""

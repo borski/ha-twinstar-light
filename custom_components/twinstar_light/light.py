@@ -79,13 +79,26 @@ class TwinstarLightEntity(TwinstarEntity, LightEntity):
         if ATTR_BRIGHTNESS in kwargs:
             device_brightness = ha_brightness_to_device(int(kwargs[ATTR_BRIGHTNESS]))
 
+        # Preserve Pro v3 low-brightness turn-on quirk (A3, ON, A<level>) even when
+        # turning back on without an explicit brightness argument while stored level <= 2.
+        turn_on_brightness = device_brightness
+        if (
+            self.is_on is not True
+            and turn_on_brightness is None
+            and self.coordinator.capabilities.low_brightness_turn_on_quirk
+            and self.coordinator.data is not None
+            and self.coordinator.data.brightness is not None
+            and 1 <= self.coordinator.data.brightness <= 2
+        ):
+            turn_on_brightness = self.coordinator.data.brightness
+
         if ATTR_RGBW_COLOR in kwargs:
             raw_rgbw = kwargs[ATTR_RGBW_COLOR]
             channels = ha_rgbw_to_channels(
                 (int(raw_rgbw[0]), int(raw_rgbw[1]), int(raw_rgbw[2]), int(raw_rgbw[3]))
             )
             if self.is_on is not True and self.coordinator.capabilities.has_rgbw:
-                await self.coordinator.async_set_power(True, brightness=device_brightness)
+                await self.coordinator.async_set_power(True, brightness=turn_on_brightness)
                 await self.coordinator.async_set_channels(channels)
             else:
                 await self.coordinator.async_set_channels(
@@ -96,12 +109,12 @@ class TwinstarLightEntity(TwinstarEntity, LightEntity):
 
         if device_brightness is not None:
             if self.is_on is not True:
-                await self.coordinator.async_set_power(True, brightness=device_brightness)
+                await self.coordinator.async_set_power(True, brightness=turn_on_brightness)
             else:
                 await self.coordinator.async_set_brightness(device_brightness)
             return
 
-        await self.coordinator.async_set_power(True)
+        await self.coordinator.async_set_power(True, brightness=turn_on_brightness)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the light off using the controller power command (never A0)."""

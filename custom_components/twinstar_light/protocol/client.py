@@ -279,7 +279,7 @@ class TwinstarClient:
             if self._activity_seq != expected_seq:
                 return
             _LOGGER.debug(
-                "Idle window (%.2fs) elapsed for %s; disconnecting",
+                "Idle window (%.2fs) elapsed for %s, disconnecting",
                 self._idle_disconnect_seconds,
                 self._name,
             )
@@ -347,7 +347,7 @@ class TwinstarClient:
         device = self._device_provider()
         if device is None:
             raise DeviceBusyError(
-                f"{self._name} is not advertising; the Twinstar app may be connected"
+                f"{self._name} is not advertising. The Twinstar app may be connected"
             )
 
         connector = self._connect_fn or self._default_connect
@@ -519,7 +519,7 @@ class TwinstarClient:
 
         if raw == pre_bytes:
             raise NoReplyError(
-                f"No reply received for query {normalized_query!r}; 0xfef4 stayed {raw!r}"
+                f"No reply received for query {normalized_query!r}, 0xfef4 stayed {raw!r}"
             )
         raise UnexpectedReplyError(
             f"Unexpected reply {raw!r} for query {normalized_query!r} "
@@ -529,7 +529,7 @@ class TwinstarClient:
     def _record_firmware(self, firmware: FirmwareVersion) -> None:
         if self._firmware is not None and self._firmware.raw != firmware.raw:
             _LOGGER.debug(
-                "Firmware changed from %s to %s; clearing unsupported queries cache",
+                "Firmware changed from %s to %s, clearing unsupported queries cache",
                 self._firmware.raw,
                 firmware.raw,
             )
@@ -616,7 +616,7 @@ class TwinstarClient:
                         reply = await self._query_locked(client, query)
                     except NoReplyError:
                         _LOGGER.debug(
-                            "Query %r returned no reply on %s; buffering as unsupported",
+                            "Query %r returned no reply on %s, buffering as unsupported",
                             query,
                             self._name,
                         )
@@ -717,7 +717,7 @@ class TwinstarClient:
                     drift = abs((clock - target_now).total_seconds())
                     if drift > CLOCK_DRIFT_THRESHOLD_SECONDS:
                         _LOGGER.debug(
-                            "Clock drift on %s is %.1fs (> %.0fs); syncing clock",
+                            "Clock drift on %s is %.1fs (> %.0fs), syncing clock",
                             self._name,
                             drift,
                             CLOCK_DRIFT_THRESHOLD_SECONDS,
@@ -960,7 +960,7 @@ class TwinstarClient:
                 and prev_timer2.off_time is not None
             ):
                 _LOGGER.debug(
-                    "Timer 1 write (%s) cleared Timer 2 on %s; restoring Timer 2",
+                    "Timer 1 write (%s) cleared Timer 2 on %s, restoring Timer 2",
                     command,
                     self._name,
                 )

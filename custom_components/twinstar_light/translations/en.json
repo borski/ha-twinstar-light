@@ -27,9 +27,7 @@
     },
     "abort": {
       "already_configured": "This Twinstar controller is already configured.",
-      "not_twinstar_device": "This Bluetooth device does not expose the Twinstar LightControl GATT service.",
-      "cannot_connect": "Unable to connect to the Twinstar controller.",
-      "device_busy": "The light is busy. The Twinstar app may be connected."
+      "not_twinstar_device": "This Bluetooth device does not expose the Twinstar LightControl GATT service."
     }
   },
   "options": {
@@ -150,9 +148,6 @@
   "exceptions": {
     "device_busy": {
       "message": "The light is busy. The Twinstar app may be connected."
-    },
-    "cannot_connect": {
-      "message": "Unable to connect to the Twinstar controller."
     },
     "forbidden_command": {
       "message": "That command is blocked for safety. OTA and factory reset commands are not allowed."

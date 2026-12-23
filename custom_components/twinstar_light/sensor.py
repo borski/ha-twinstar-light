@@ -41,13 +41,14 @@ async def async_setup_entry(
                 field_name="lighting_remaining_minutes",
             )
         )
-        entities.append(
-            TwinstarLiveDurationSensor(
-                coordinator,
-                translation_key="boost_time_remaining",
-                field_name="boost_remaining_minutes",
+        if coordinator.capabilities.has_boost:
+            entities.append(
+                TwinstarLiveDurationSensor(
+                    coordinator,
+                    translation_key="boost_time_remaining",
+                    field_name="boost_remaining_minutes",
+                )
             )
-        )
 
     async_add_entities(entities)
 

@@ -140,7 +140,7 @@ colorvalues
 - [ ] Record the second `colorvalues` reply:
   - Expected (independent): `CL:80,60,40,20`
   - If scaled by `A`: `CL:40,30,20,10` (or similar)
-- **If channels scale with `A` instead of staying independent**: Set `channels_independent_of_master=False` for `ProductType.PRO_V3` in `custom_components/twinstar_light/protocol/models.py`, and update the single RGBW mapping function in `custom_components/twinstar_light/light.py` (and `protocol/commands.py` if needed).
+- **If channels scale with `A` instead of staying independent**: Set `channels_independent_of_master=False` for `ProductType.PRO_V3` in `custom_components/twinstar_light/protocol/models.py`, and update the single RGBW mapping helpers (`ha_rgbw_to_channels` and `channels_to_ha_rgbw`) in `custom_components/twinstar_light/protocol/state.py`.
 
 ### Step 9: Combined single-write level command (`A.._R.._G.._B.._W..`)
 
@@ -238,9 +238,9 @@ Every open assumption from the build specification maps to a single place in the
 |---|---|---|
 | `timer2color` when Timer 2 is set | Queried on dual-timer Pro models, auto-skipped on `NoReplyError` | `has_timer2_color` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |
 | Uppercase `ON` / `OFF` on v3 | `True` | `uppercase_power` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |
-| `brightlevel` reply shape | Bare number `100`, also accepts `brightlevel:100` | `parse_brightlevel` (`custom_components/twinstar_light/protocol/parser.py`) |
+| `brightlevel` reply shape | Bare number `100`, also accepts `brightlevel:100` | `parse_brightness` (`custom_components/twinstar_light/protocol/parser.py`) |
 | Pro v3 low-brightness turn-on quirk | `True` (`A3`, `ON`, `A2` at brightness <= 2) | `low_brightness_turn_on_quirk` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |
-| `R/G/B/W` independent of `A` | `True` | `channels_independent_of_master` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) and RGBW mapping helper in `custom_components/twinstar_light/light.py` |
+| `R/G/B/W` independent of `A` | `True` | `channels_independent_of_master` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) and `ha_rgbw_to_channels` / `channels_to_ha_rgbw` (`custom_components/twinstar_light/protocol/state.py`) |
 | Combined `A.._R.._G.._B.._W..` write | `True` on v2+, `False` on v1 | `combined_level_write` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |
 | Manual `BoostOn` auto-expires | `False` (relies on poll readback) | `manual_boost_auto_expires` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |
 | Writing Timer 1 clears Timer 2 | `True` on dual-timer models (auto-restores Timer 2) | `timer1_clears_timer2` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |

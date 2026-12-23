@@ -140,7 +140,7 @@ def build_channel_command(channel: str, level: int, caps: ModelCapabilities) -> 
         )
     normalized = channel.upper()
     if normalized not in _VALID_CHANNELS:
-        raise ValueError(f"Invalid channel {channel!r}; expected one of R, G, B, W")
+        raise ValueError(f"Invalid channel {channel!r}, expected one of R, G, B, W")
     _validate_int_range("level", level, 0, 100)
     return f"{normalized}{level}"
 
@@ -275,7 +275,7 @@ def build_boost_schedule_command(
 def build_boost_schedule_off_command(slot: int, caps: ModelCapabilities) -> str:
     """Build the command to disable a scheduled Boost slot.
 
-    v1 controllers disable slot 1 using `BoostTime:0000_001`; v2+ use `BoostOff1`/`BoostOff2`.
+    v1 controllers disable slot 1 using `BoostTime:0000_001`. v2+ use `BoostOff1`/`BoostOff2`.
     """
     if not caps.has_boost or slot < 1 or slot > caps.boost_slots:
         raise UnsupportedCommandError(

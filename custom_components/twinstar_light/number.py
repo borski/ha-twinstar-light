@@ -172,7 +172,7 @@ class TwinstarBoostDurationNumber(TwinstarEntity, NumberEntity):
     _attr_entity_category = EntityCategory.CONFIG
     _attr_mode = NumberMode.BOX
     _attr_native_min_value = 1.0
-    _attr_native_max_value = 240.0
+    _attr_native_max_value = 1440.0
     _attr_native_step = 1.0
     _attr_native_unit_of_measurement = UnitOfTime.MINUTES
 

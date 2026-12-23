@@ -131,7 +131,9 @@ def _expected_suffixes_for_model(product_type: ProductType) -> set[str]:
     if caps.has_boost and caps.boost_slots >= 2:
         suffixes.update({"boost2_start", "boost2_duration"})
     if caps.protocol_version >= 2:
-        suffixes.update({"lighting_time_remaining", "boost_time_remaining"})
+        suffixes.add("lighting_time_remaining")
+        if caps.has_boost:
+            suffixes.add("boost_time_remaining")
     return suffixes
 
 
@@ -299,6 +301,26 @@ async def test_light_pro_v3_low_brightness_quirk_and_rgbw_sync(
         )
         cmds = fake.written_commands
         assert cmds[:3] == ["A3", "ON", "A2"]
+        state = hass.states.get(light_id)
+        assert state is not None
+        assert state.state == STATE_ON
+        assert state.attributes[ATTR_BRIGHTNESS] == device_brightness_to_ha(2)
+
+        # Turn off, then turn back on with plain turn_on() while stored brightness == 2 -> still uses A3, ON, A2
+        await hass.services.async_call(
+            LIGHT_DOMAIN,
+            SERVICE_TURN_OFF,
+            {ATTR_ENTITY_ID: light_id},
+            blocking=True,
+        )
+        fake.reset_logs()
+        await hass.services.async_call(
+            LIGHT_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: light_id},
+            blocking=True,
+        )
+        assert fake.written_commands[:3] == ["A3", "ON", "A2"]
         state = hass.states.get(light_id)
         assert state is not None
         assert state.state == STATE_ON

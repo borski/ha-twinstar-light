@@ -32,10 +32,10 @@ Verified directly against `script/hassfest/manifest.py` in `home-assistant/core@
 - **Key ordering:** `domain` first, `name` second, then all remaining keys in strict alphabetical order.
 - **Required custom integration keys:** `domain`, `name`, `codeowners`, `documentation`, `issue_tracker`, `version` (valid AwesomeVersion/SemVer).
 - **Recommended keys for Bluetooth and Marketplace:**
-  - `bluetooth`: list of matchers (`local_name` must not contain wildcard patterns in the first 3 characters; `"Twinstar*"`, `"TWINSTAR*"`, `"LightControl*"` are valid; `"connectable": true` is specified explicitly).
-  - `categories`: 1 to 3 valid keys from `homeassistant/components/homeassistant/strings.json`. Verified valid keys for this integration: `["lighting.led_strips_controllers", "pets"]` (`pets` explicitly covers aquariums). Missing `categories` produces a HACS action warning; unknown categories fail validation.
+  - `bluetooth`: list of matchers (`local_name` must not contain wildcard patterns in the first 3 characters, `"Twinstar*"`, `"TWINSTAR*"`, and `"LightControl*"` are valid, and `"connectable": true` is specified explicitly).
+  - `categories`: 1 to 3 valid keys from `homeassistant/components/homeassistant/strings.json`. Verified valid keys for this integration: `["lighting.led_strips_controllers", "pets"]` (`pets` explicitly covers aquariums). Missing `categories` produces a HACS action warning, and unknown categories fail validation.
   - `config_flow`: `true`.
-  - `connectivity`: `["bluetooth"]` (verified in `integration_connectivity` in 2026.12.3; enables Marketplace filtering).
+  - `connectivity`: `["bluetooth"]` (verified in `integration_connectivity` in 2026.12.3, enables Marketplace filtering).
   - `dependencies`: `["bluetooth_adapters"]`.
   - `integration_type`: `"device"` (each config entry represents one light controller).
   - `iot_class`: `"local_polling"`.
@@ -62,7 +62,7 @@ Verified directly against `script/hassfest/manifest.py` in `home-assistant/core@
 - **Central config flow abort reasons (2026.9):** Core helpers (`async_set_unique_id`, `async_update_reload_and_abort`) automatically resolve standard abort reasons (`already_configured`, `already_in_progress`, `reconfigure_successful`, `no_devices_found`) from the `homeassistant` domain. When calling `async_abort` directly for a core reason, pass `translation_domain=HOMEASSISTANT_DOMAIN`. Keep custom abort reasons (`not_twinstar_device`, `cannot_connect`, `device_busy`) in `translations/en.json`.
 - **Config entry runtime data:** Store the coordinator on `entry.runtime_data` with a typed `ConfigEntry[TwinstarCoordinator]` alias rather than `hass.data[DOMAIN]`.
 - **Reconfigure and Bluetooth address updates:** Implement `async_step_reconfigure` using `self.async_update_reload_and_abort` so users can switch a config entry to a replacement light or updated Bluetooth address. Also handle `async_step_bluetooth` updates to existing entries gracefully.
-- **Entity lifecycle (2026.10/2026.11):** Avoid relying on entity removal/re-add during `entity_id` renames; register cleanup callbacks with `self.async_on_remove(...)` when subscribing to external listeners.
+- **Entity lifecycle (2026.10/2026.11):** Avoid relying on entity removal/re-add during `entity_id` renames. Register cleanup callbacks with `self.async_on_remove(...)` when subscribing to external listeners.
 
 ### 7. CI Validation
 Marketplace catalog submission requires two GitHub Actions workflows:

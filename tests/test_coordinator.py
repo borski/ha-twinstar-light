@@ -272,16 +272,21 @@ async def test_availability_never_flaps_while_ha_connected(
             await coordinator.async_set_power(True, brightness=80)
         assert coordinator.client.is_connected is True
 
-        # Bluetooth stack reports unavailable while HA holds the connection -> MUST stay available!
+        # Bluetooth stack reports unavailable while HA holds the connection -> MUST stay available
+        # both during the connection and immediately after idle disconnect closes it!
         prev_calls = listener_calls
         coordinator._async_handle_unavailable(new_info)
         assert coordinator.device_available is True
         assert entity.available is True
         assert listener_calls == prev_calls
 
-        # Now HA disconnects and Bluetooth stack marks unavailable -> becomes unavailable!
+        # Closing HA's own connection does not flap to unavailable from that earlier callback
         await coordinator.client.disconnect()
         assert coordinator.client.is_connected is False
+        assert coordinator.device_available is True
+        assert entity.available is True
+
+        # Now Bluetooth stack marks unavailable while HA is disconnected -> becomes unavailable!
         coordinator._async_handle_unavailable(new_info)
         assert coordinator.device_available is False
         assert entity.available is False

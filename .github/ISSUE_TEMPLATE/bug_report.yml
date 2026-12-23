@@ -1,0 +1,86 @@
+name: Bug report
+description: Report a bug or unexpected behavior in Twinstar LightControl
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue. Before filing, make sure the official Twinstar LightControl app is completely closed on all phones and tablets, because the dimmer only accepts one Bluetooth connection at a time.
+
+  - type: dropdown
+    id: model
+    attributes:
+      label: Controller model
+      description: Select the model family shown on your device in Home Assistant.
+      options:
+        - Standard v1
+        - Standard v2
+        - Standard v3
+        - Standard v4
+        - Pro v1
+        - Pro v2
+        - Pro v3
+        - Pro v4
+        - Pro B+
+        - Unknown
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: Copy the Firmware version sensor value if available (for example, VER:3.0.0_c2).
+      placeholder: "3.0.0_c2"
+
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.12.3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: bluetooth_adapter
+    attributes:
+      label: Bluetooth transport
+      options:
+        - Local Bluetooth adapter
+        - ESPHome Bluetooth proxy
+        - Multiple adapters or proxies
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: Describe the issue and the steps needed to reproduce it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: Describe what you expected to happen instead.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug logs and diagnostics
+      description: |
+        Enable debug logging for `custom_components.twinstar_light` and `custom_components.twinstar_light.protocol`, reproduce the issue, and paste relevant log lines here. You can also attach the redacted Home Assistant diagnostics download.
+      render: text
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checks
+      options:
+        - label: I closed the official Twinstar app before testing.
+          required: true
+        - label: I removed any personal details or full Bluetooth MAC addresses from logs.
+          required: true

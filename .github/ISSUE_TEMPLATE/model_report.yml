@@ -1,0 +1,78 @@
+name: Model report
+description: Share a read-only protocol report to help verify an untested Twinstar LightControl model
+labels:
+  - model-report
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help us verify additional Twinstar LightControl controllers by running the read-only CLI report command from this repository:
+
+        ```bash
+        uv run tools/twinstar_cli.py scan
+        uv run tools/twinstar_cli.py report <address>
+        ```
+
+        The `report` command only runs read-only queries. It never changes power, brightness, colors, timers, or Boost settings, and it automatically redacts your Bluetooth MAC address. Make sure the official Twinstar app is closed before running the command.
+
+  - type: input
+    id: hardware_model
+    attributes:
+      label: Hardware model
+      description: Model name printed on the light fixture, controller, or box (for example, 600S, 900SA V, 600EA, 450B+).
+      placeholder: "600S"
+    validations:
+      required: true
+
+  - type: input
+    id: advertised_name
+    attributes:
+      label: Advertised Bluetooth name
+      description: Exact device name reported by `scan` (for example, Twinstar Pro v3 or Twinstar Light Pro).
+      placeholder: "Twinstar Pro v3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: detected_family
+    attributes:
+      label: Detected model family
+      description: Select the model family guessed by the CLI or closest match.
+      options:
+        - Standard v1
+        - Standard v2
+        - Standard v3
+        - Standard v4
+        - Pro v1
+        - Pro v2
+        - Pro v3
+        - Pro v4
+        - Pro B+
+        - Unknown
+    validations:
+      required: true
+
+  - type: textarea
+    id: report_output
+    attributes:
+      label: Output of `uv run tools/twinstar_cli.py report`
+      description: Paste the full Markdown block printed by `uv run tools/twinstar_cli.py report <address>`.
+      render: markdown
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional notes
+      description: Optional details such as whether Timer 1, Timer 2, or Boost were active during the report, or whether you are open to testing write commands.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Verification
+      options:
+        - label: The official Twinstar app was closed while running the report.
+          required: true
+        - label: I checked that the pasted report does not contain my full Bluetooth MAC address.
+          required: true

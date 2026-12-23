@@ -22,14 +22,13 @@ class TwinstarEntity(CoordinatorEntity[TwinstarCoordinator]):
     @property
     def device_info(self) -> DeviceInfo:
         """Return device registry metadata for this controller."""
-        firmware = self.coordinator.firmware
         return DeviceInfo(
             identifiers={(DOMAIN, self.coordinator.formatted_mac)},
             connections={(dr.CONNECTION_BLUETOOTH, self.coordinator.formatted_mac)},
             manufacturer=MANUFACTURER,
             model=self.coordinator.capabilities.model_name,
             name=self.coordinator.device_name,
-            sw_version=firmware.raw if firmware is not None else self.coordinator.firmware_raw,
+            sw_version=self.coordinator.firmware_display,
         )
 
     @property

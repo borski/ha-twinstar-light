@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented in this file.
 
+## [0.1.1] (2026-12-22)
+
+### Fixed
+- Timer on time, off time, and ramp entities no longer read Unknown while a timer is off. A disabled timer stores nothing on the light, so the schedule is now kept in Home Assistant, shown while the timer is off, and sent when the timer switch turns on. A new device starts with 09:00 to 17:00 and 30 minute ramps.
+- Editing a time or ramp while a timer is off no longer arms the timer. Only the timer switch does.
+- The schedule survives turning the timer off, reloading the integration, and restarting Home Assistant. A schedule set in the Twinstar app is picked up on the next poll.
+- The firmware sensor and the device page show `3.1.1_c2` instead of the raw `VER:3.1.1_c2` reply.
+
+### Tested
+- Read-only report on firmware `3.1.1_c2` (900SA V). Same layout and replies as `3.0.0_c2`, and `timer2color` now answers when Timer 2 is off.
+
 ## [0.1.0] (2026-12-22)
 
 First release.

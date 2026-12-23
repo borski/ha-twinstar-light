@@ -15,8 +15,6 @@ from .coordinator import TwinstarConfigEntry, TwinstarCoordinator
 from .entity import TwinstarEntity
 from .protocol import ColorChannels
 
-DEFAULT_TIMER_ON = time(9, 0)
-DEFAULT_TIMER_OFF = time(17, 0)
 DEFAULT_BOOST_START = time(12, 0)
 
 _CHANNEL_DEFINITIONS: tuple[tuple[str, Literal["red", "green", "blue", "white"]], ...] = (
@@ -129,41 +127,22 @@ class TwinstarTimerRampNumber(TwinstarEntity, NumberEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Return the ramp duration in minutes from controller readback."""
-        data = self.coordinator.data
-        if data is None:
+        """Return the armed timer's ramp, or the drafted ramp while the timer is off."""
+        settings = self.coordinator.timer_settings(self._slot)
+        if settings is None:
             return None
-        timer = data.timer1 if self._slot == 1 else data.timer2
-        if timer is None or not timer.enabled:
-            return None
-        minutes = timer.sunrise_minutes if self._kind == "sunrise" else timer.sunset_minutes
+        minutes = (
+            settings.sunrise_minutes if self._kind == "sunrise" else settings.sunset_minutes
+        )
         return float(minutes)
 
     async def async_set_native_value(self, value: float) -> None:
-        """Write the full timer schedule with the updated sunrise or sunset ramp."""
-        data = self.coordinator.data
-        timer = (data.timer1 if self._slot == 1 else data.timer2) if data is not None else None
-        if timer is not None and timer.enabled and timer.on_time is not None and timer.off_time is not None:
-            on_time = timer.on_time
-            off_time = timer.off_time
-            sunrise = timer.sunrise_minutes
-            sunset = timer.sunset_minutes
-        else:
-            on_time = DEFAULT_TIMER_ON
-            off_time = DEFAULT_TIMER_OFF
-            sunrise = 0
-            sunset = 0
-
+        """Change the ramp. Only an armed timer is written to the controller."""
         minutes = round(value)
         if self._kind == "sunrise":
-            sunrise = minutes
+            await self.coordinator.async_update_timer(self._slot, sunrise_minutes=minutes)
         else:
-            sunset = minutes
-
-        if self._slot == 1:
-            await self.coordinator.async_set_timer1(on_time, off_time, sunrise, sunset)
-        else:
-            await self.coordinator.async_set_timer2(on_time, off_time, sunrise, sunset)
+            await self.coordinator.async_update_timer(self._slot, sunset_minutes=minutes)
 
 
 class TwinstarBoostDurationNumber(TwinstarEntity, NumberEntity):

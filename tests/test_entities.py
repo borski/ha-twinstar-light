@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -49,6 +50,11 @@ from custom_components.twinstar_light.const import (
     DOMAIN,
     MANUFACTURER,
 )
+from custom_components.twinstar_light.coordinator import (
+    DEFAULT_TIMER_SETTINGS,
+    _timer_settings_from_dict,
+    timer_draft_storage_key,
+)
 from custom_components.twinstar_light.light import TwinstarLightEntity
 from custom_components.twinstar_light.number import (
     TwinstarBoostDurationNumber,
@@ -69,7 +75,7 @@ from custom_components.twinstar_light.time import (
     TwinstarTimerTimeEntity,
 )
 from tests.conftest import TEST_MAC, make_service_info, patch_fake_devices
-from tests.fake_twinstar import FakeTwinstarDevice
+from tests.fake_twinstar import FakeTimerState, FakeTwinstarDevice
 
 pytestmark = pytest.mark.usefixtures("enable_bluetooth", "fast_twinstar_client")
 
@@ -189,7 +195,7 @@ async def test_entity_creation_for_all_nine_models(
     assert device is not None
     assert device.manufacturer == MANUFACTURER
     assert device.model == caps.model_name
-    assert device.sw_version == fake.firmware_version
+    assert device.sw_version == fake.firmware_version.removeprefix("VER:")
     assert (dr.CONNECTION_BLUETOOTH, formatted_mac) in device.connections
 
     # Clean unload leaves no active BLE connection.
@@ -449,14 +455,17 @@ async def test_timer_entities_and_timer1_wipes_restores_timer2_and_color(
     assert t2_sr is not None
     assert t2_ss is not None
 
-    # Initially both timers are NONE -> switches off, times & ramps unknown
+    # Initially both timers are NONE -> switches off, times & ramps show the default draft
     assert hass.states.get(t1_sw).state == STATE_OFF  # type: ignore[union-attr]
     assert hass.states.get(t2_sw).state == STATE_OFF  # type: ignore[union-attr]
-    assert hass.states.get(t1_on).state == STATE_UNKNOWN  # type: ignore[union-attr]
-    assert hass.states.get(t1_sr).state == STATE_UNKNOWN  # type: ignore[union-attr]
+    assert hass.states.get(t1_on).state == "09:00:00"  # type: ignore[union-attr]
+    assert hass.states.get(t1_off).state == "17:00:00"  # type: ignore[union-attr]
+    assert hass.states.get(t1_sr).state == "30.0"  # type: ignore[union-attr]
+    assert hass.states.get(t1_ss).state == "30.0"  # type: ignore[union-attr]
 
     with patch_fake_devices(fake):
-        # Configure Timer 2 via time and number entities (starting from NONE uses defaults)
+        # Draft Timer 2 via time and number entities. Nothing is written while it is off.
+        fake.reset_logs()
         await hass.services.async_call(
             TIME_DOMAIN,
             TIME_SET_VALUE,
@@ -481,17 +490,31 @@ async def test_timer_entities_and_timer1_wipes_restores_timer2_and_color(
             {ATTR_ENTITY_ID: t2_ss, NUMBER_ATTR_VALUE: 25},
             blocking=True,
         )
-        assert hass.states.get(t2_sw).state == STATE_ON  # type: ignore[union-attr]
+        assert fake.written_commands == []
+        assert fake.timer2.enabled is False
+        assert hass.states.get(t2_sw).state == STATE_OFF  # type: ignore[union-attr]
         assert hass.states.get(t2_on).state == "14:00:00"  # type: ignore[union-attr]
         assert hass.states.get(t2_off).state == "20:00:00"  # type: ignore[union-attr]
         assert hass.states.get(t2_sr).state == "15.0"  # type: ignore[union-attr]
+        assert hass.states.get(t2_ss).state == "25.0"  # type: ignore[union-attr]
+
+        # The switch arms the drafted schedule
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: t2_sw},
+            blocking=True,
+        )
+        assert "TOn2:1400_2000_15_25" in fake.written_commands
+        assert hass.states.get(t2_sw).state == STATE_ON  # type: ignore[union-attr]
+        assert hass.states.get(t2_on).state == "14:00:00"  # type: ignore[union-attr]
         assert hass.states.get(t2_ss).state == "25.0"  # type: ignore[union-attr]
 
         # Set a custom Timer 2 color mix
         await entry.runtime_data.async_set_timer2_color(ColorChannels(70, 60, 50, 90))
         assert fake.timer2_color.enabled is True
 
-        # Now edit Timer 1 on/off/sunrise/sunset via HA entities.
+        # Draft a Timer 1 on time while Timer 1 is off, then arm it with the switch.
         # Fake device wipes Timer 2 + color on every TOn:, and client restores them!
         fake.reset_logs()
         await hass.services.async_call(
@@ -500,7 +523,16 @@ async def test_timer_entities_and_timer1_wipes_restores_timer2_and_color(
             {ATTR_ENTITY_ID: t1_on, TIME_ATTR_TIME: "08:30:00"},
             blocking=True,
         )
-        assert "TOn:0830_1700_0_0" in fake.written_commands
+        assert fake.written_commands == []
+        assert hass.states.get(t1_sw).state == STATE_OFF  # type: ignore[union-attr]
+        assert hass.states.get(t1_on).state == "08:30:00"  # type: ignore[union-attr]
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: t1_sw},
+            blocking=True,
+        )
+        assert "TOn:0830_1700_30_30" in fake.written_commands
         assert "TOn2:1400_2000_15_25" in fake.written_commands
         assert "T2C:ON:070:060:050:090" in fake.written_commands
         assert hass.states.get(t1_sw).state == STATE_ON  # type: ignore[union-attr]
@@ -514,7 +546,8 @@ async def test_timer_entities_and_timer1_wipes_restores_timer2_and_color(
             90,
         )
 
-        # Update Timer 1 off time, sunrise, sunset
+        # Update Timer 1 off time, sunrise, sunset while armed -> each edit is written
+        fake.reset_logs()
         await hass.services.async_call(
             TIME_DOMAIN,
             TIME_SET_VALUE,
@@ -533,6 +566,9 @@ async def test_timer_entities_and_timer1_wipes_restores_timer2_and_color(
             {ATTR_ENTITY_ID: t1_ss, NUMBER_ATTR_VALUE: 20},
             blocking=True,
         )
+        assert "TOn:0830_1330_30_30" in fake.written_commands
+        assert "TOn:0830_1330_10_30" in fake.written_commands
+        assert "TOn:0830_1330_10_20" in fake.written_commands
         assert hass.states.get(t1_on).state == "08:30:00"  # type: ignore[union-attr]
         assert hass.states.get(t1_off).state == "13:30:00"  # type: ignore[union-attr]
         assert hass.states.get(t1_sr).state == "10.0"  # type: ignore[union-attr]
@@ -548,6 +584,11 @@ async def test_timer_entities_and_timer1_wipes_restores_timer2_and_color(
         )
         assert "TOff" in fake.written_commands
         assert hass.states.get(t1_sw).state == STATE_OFF  # type: ignore[union-attr]
+        # The schedule stays visible while the timer is off
+        assert hass.states.get(t1_on).state == "08:30:00"  # type: ignore[union-attr]
+        assert hass.states.get(t1_off).state == "13:30:00"  # type: ignore[union-attr]
+        assert hass.states.get(t1_sr).state == "10.0"  # type: ignore[union-attr]
+        assert hass.states.get(t1_ss).state == "20.0"  # type: ignore[union-attr]
 
         fake.reset_logs()
         await hass.services.async_call(
@@ -584,8 +625,8 @@ async def test_timer_entities_and_timer1_wipes_restores_timer2_and_color(
     await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_timer_ramp_from_disabled_uses_defaults(hass: HomeAssistant) -> None:
-    """Test setting timer1_sunrise when Timer 1 is disabled uses default on/off times."""
+async def test_timer_edits_while_disabled_only_change_the_draft(hass: HomeAssistant) -> None:
+    """Editing a ramp while Timer 1 is off writes nothing until the switch arms it."""
     entry, fake = await _setup_model(hass, ProductType.STANDARD_V1)
     mac = dr.format_mac(TEST_MAC)
     reg = er.async_get(hass)
@@ -604,7 +645,7 @@ async def test_timer_ramp_from_disabled_uses_defaults(hass: HomeAssistant) -> No
         )
         assert "TOn:0900_1700_30_30" in fake.written_commands
 
-        # Disable Timer 1, then set sunrise ramp directly from disabled state
+        # Disable Timer 1, then change the sunrise ramp while it is off
         await hass.services.async_call(
             SWITCH_DOMAIN,
             SERVICE_TURN_OFF,
@@ -618,7 +659,163 @@ async def test_timer_ramp_from_disabled_uses_defaults(hass: HomeAssistant) -> No
             {ATTR_ENTITY_ID: t1_sr, NUMBER_ATTR_VALUE: 15},
             blocking=True,
         )
-        assert "TOn:0900_1700_15_0" in fake.written_commands
+        assert fake.written_commands == []
+        assert fake.timer1.enabled is False
+        assert hass.states.get(t1_sw).state == STATE_OFF  # type: ignore[union-attr]
+        assert hass.states.get(t1_sr).state == "15.0"  # type: ignore[union-attr]
+
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: t1_sw},
+            blocking=True,
+        )
+        assert "TOn:0900_1700_15_30" in fake.written_commands
+
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_timer_draft_survives_reload_and_is_removed_with_entry(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+) -> None:
+    """A drafted schedule is stored per config entry and deleted with it."""
+    entry, fake = await _setup_model(hass, ProductType.PRO_V3)
+    mac = dr.format_mac(TEST_MAC)
+    reg = er.async_get(hass)
+    t1_on = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_timer1_on")
+    t1_ss = reg.async_get_entity_id(NUMBER_DOMAIN, DOMAIN, f"{mac}_timer1_sunset")
+    assert t1_on is not None
+    assert t1_ss is not None
+    key = timer_draft_storage_key(entry.entry_id)
+
+    with patch_fake_devices(fake):
+        fake.reset_logs()
+        await hass.services.async_call(
+            TIME_DOMAIN,
+            TIME_SET_VALUE,
+            {ATTR_ENTITY_ID: t1_on, TIME_ATTR_TIME: "14:00:00"},
+            blocking=True,
+        )
+        await hass.services.async_call(
+            NUMBER_DOMAIN,
+            NUMBER_SET_VALUE,
+            {ATTR_ENTITY_ID: t1_ss, NUMBER_ATTR_VALUE: 45},
+            blocking=True,
+        )
+        assert fake.written_commands == []
+        assert hass_storage[key]["data"]["timer1"] == {
+            "on_time": "14:00",
+            "off_time": "17:00",
+            "sunrise_minutes": 30,
+            "sunset_minutes": 45,
+        }
+
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert hass.states.get(t1_on).state == "14:00:00"  # type: ignore[union-attr]
+        assert hass.states.get(t1_ss).state == "45.0"  # type: ignore[union-attr]
+        assert fake.timer1.enabled is False
+
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+    assert key not in hass_storage
+
+
+async def test_timer_draft_ignores_malformed_storage(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Bad stored drafts fall back to the default schedule instead of failing setup."""
+    fake = FakeTwinstarDevice("pro_v3", address=TEST_MAC)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=dr.format_mac(fake.address),
+        title=fake.name,
+        data={
+            CONF_ADDRESS: fake.address,
+            CONF_NAME: fake.name,
+            CONF_MODEL: ProductType.PRO_V3.value,
+            CONF_FIRMWARE: fake.firmware_version,
+        },
+    )
+    hass_storage[timer_draft_storage_key(entry.entry_id)] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": timer_draft_storage_key(entry.entry_id),
+        "data": {
+            "timer1": {
+                "on_time": "25:99",
+                "off_time": "17:00",
+                "sunrise_minutes": 30,
+                "sunset_minutes": 30,
+            },
+            "timer2": {
+                "on_time": "18:00",
+                "off_time": "21:15",
+                "sunrise_minutes": 5,
+                "sunset_minutes": 61,
+            },
+        },
+    }
+    entry.add_to_hass(hass)
+    inject_bluetooth_service_info_bleak(hass, make_service_info(fake))
+    with patch_fake_devices(fake):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    coordinator = entry.runtime_data
+    assert coordinator.timer_settings(1) == DEFAULT_TIMER_SETTINGS
+    assert coordinator.timer_settings(2) == DEFAULT_TIMER_SETTINGS
+    assert _timer_settings_from_dict("nope") is None
+    assert _timer_settings_from_dict({"on_time": "09:00"}) is None
+    assert _timer_settings_from_dict(
+        {"on_time": "09:00", "off_time": "17:00", "sunrise_minutes": True, "sunset_minutes": 0}
+    ) is None
+
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_timer_draft_follows_schedule_set_outside_home_assistant(
+    hass: HomeAssistant,
+) -> None:
+    """A schedule armed in the Twinstar app is shown, and kept after the app disables it."""
+    entry, fake = await _setup_model(hass, ProductType.PRO_V3)
+    coordinator = entry.runtime_data
+    mac = dr.format_mac(TEST_MAC)
+    reg = er.async_get(hass)
+    t1_on = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_timer1_on")
+    t1_sw = reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_timer1")
+    assert t1_on is not None
+    assert t1_sw is not None
+
+    with patch_fake_devices(fake):
+        fake.timer1 = FakeTimerState(
+            enabled=True,
+            on_hhmm="1000",
+            off_hhmm="1600",
+            sunrise=20,
+            sunset=40,
+        )
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(t1_sw).state == STATE_ON  # type: ignore[union-attr]
+        assert hass.states.get(t1_on).state == "10:00:00"  # type: ignore[union-attr]
+
+        fake.timer1 = FakeTimerState()
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(t1_sw).state == STATE_OFF  # type: ignore[union-attr]
+        assert hass.states.get(t1_on).state == "10:00:00"  # type: ignore[union-attr]
+
+        fake.reset_logs()
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: t1_sw},
+            blocking=True,
+        )
+        assert "TOn:1000_1600_20_40" in fake.written_commands
 
     await hass.config_entries.async_unload(entry.entry_id)
 
@@ -713,7 +910,7 @@ async def test_sensors_livestatus_signal_strength_and_sync_clock_button(
     assert brem_id is not None
     assert sync_id is not None
 
-    assert hass.states.get(fw_id).state == "VER:3.0.0_c2"  # type: ignore[union-attr]
+    assert hass.states.get(fw_id).state == "3.0.0_c2"  # type: ignore[union-attr]
     assert hass.states.get(lrem_id).state == "125"  # type: ignore[union-attr]
     assert hass.states.get(brem_id).state == "15"  # type: ignore[union-attr]
     # Signal strength is disabled by default -> no state yet
@@ -802,7 +999,7 @@ async def test_live_entity_availability_no_flapping_while_ha_connected(
     # BT stack fires unavailable while HA holds the connection -> entities MUST stay available!
     coordinator._async_handle_unavailable(info)
     assert hass.states.get(light_id).state == STATE_ON  # type: ignore[union-attr]
-    assert hass.states.get(fw_id).state == "VER:3.0.0_c2"  # type: ignore[union-attr]
+    assert hass.states.get(fw_id).state == "3.0.0_c2"  # type: ignore[union-attr]
 
     # HA disconnects and BT stack marks unavailable -> entities become unavailable
     await coordinator.client.disconnect()
@@ -813,7 +1010,7 @@ async def test_live_entity_availability_no_flapping_while_ha_connected(
     # New advertisement arrives -> entities recover immediately
     coordinator._async_handle_bluetooth_event(info, bluetooth.BluetoothChange.ADVERTISEMENT)
     assert hass.states.get(light_id).state == STATE_ON  # type: ignore[union-attr]
-    assert hass.states.get(fw_id).state == "VER:3.0.0_c2"  # type: ignore[union-attr]
+    assert hass.states.get(fw_id).state == "3.0.0_c2"  # type: ignore[union-attr]
 
     await hass.config_entries.async_unload(entry.entry_id)
 

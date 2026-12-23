@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import time
 from typing import Any, Literal
 
 from homeassistant.components.switch import SwitchEntity
@@ -13,14 +12,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import TwinstarConfigEntry, TwinstarCoordinator
 from .entity import TwinstarEntity
 from .protocol import Timer2Color, TimerSchedule
-
-DEFAULT_TIMER_SCHEDULE = TimerSchedule(
-    enabled=True,
-    on_time=time(9, 0),
-    off_time=time(17, 0),
-    sunrise_minutes=30,
-    sunset_minutes=30,
-)
 
 
 async def async_setup_entry(
@@ -59,9 +50,8 @@ class TwinstarTimerSwitch(TwinstarEntity, SwitchEntity):
         key = f"timer{slot}"
         self._attr_translation_key = key
         self._attr_unique_id = f"{coordinator.formatted_mac}_{key}"
-        self._last_schedule: TimerSchedule | None = None
         self._last_timer2_color: Timer2Color | None = None
-        self._snapshot_enabled_schedule()
+        self._snapshot_timer2_color()
 
     def _current_timer(self) -> TimerSchedule | None:
         data = self.coordinator.data
@@ -69,10 +59,7 @@ class TwinstarTimerSwitch(TwinstarEntity, SwitchEntity):
             return None
         return data.timer1 if self._slot == 1 else data.timer2
 
-    def _snapshot_enabled_schedule(self) -> None:
-        timer = self._current_timer()
-        if timer is not None and timer.enabled and timer.on_time is not None and timer.off_time is not None:
-            self._last_schedule = timer
+    def _snapshot_timer2_color(self) -> None:
         if self._slot == 2 and self.coordinator.data is not None:
             color = self.coordinator.data.timer2_color
             if color is not None and color.enabled and color.channels is not None:
@@ -80,8 +67,8 @@ class TwinstarTimerSwitch(TwinstarEntity, SwitchEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Remember the latest enabled timer schedule whenever coordinator data refreshes."""
-        self._snapshot_enabled_schedule()
+        """Remember the latest Timer 2 color mix whenever coordinator data refreshes."""
+        self._snapshot_timer2_color()
         super()._handle_coordinator_update()
 
     @property
@@ -93,27 +80,12 @@ class TwinstarTimerSwitch(TwinstarEntity, SwitchEntity):
         return timer.enabled
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Re-send the remembered schedule (or sensible default) to enable the timer."""
-        self._snapshot_enabled_schedule()
-        schedule = self._last_schedule or DEFAULT_TIMER_SCHEDULE
-        assert schedule.on_time is not None
-        assert schedule.off_time is not None
-
+        """Arm the timer with the schedule shown by its time and ramp entities."""
+        self._snapshot_timer2_color()
+        await self.coordinator.async_enable_timer(self._slot)
         if self._slot == 1:
-            await self.coordinator.async_set_timer1(
-                schedule.on_time,
-                schedule.off_time,
-                schedule.sunrise_minutes,
-                schedule.sunset_minutes,
-            )
             return
 
-        await self.coordinator.async_set_timer2(
-            schedule.on_time,
-            schedule.off_time,
-            schedule.sunrise_minutes,
-            schedule.sunset_minutes,
-        )
         if (
             self._last_timer2_color is not None
             and self._last_timer2_color.enabled
@@ -125,8 +97,8 @@ class TwinstarTimerSwitch(TwinstarEntity, SwitchEntity):
             )
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Remember the current schedule and disable the timer."""
-        self._snapshot_enabled_schedule()
+        """Disable the timer. Its schedule stays on the time and ramp entities."""
+        self._snapshot_timer2_color()
         if self._slot == 1:
             await self.coordinator.async_disable_timer1()
         else:

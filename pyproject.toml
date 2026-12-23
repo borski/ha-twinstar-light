@@ -1,6 +1,6 @@
 [project]
 name = "ha-twinstar-light"
-version = "0.1.0"
+version = "0.1.1"
 description = "Unofficial Home Assistant custom integration for Twinstar LightControl Bluetooth aquarium light dimmers."
 readme = "README.md"
 license = { text = "MIT" }

@@ -456,7 +456,7 @@ async def test_model_override_and_entity_device_info(
         assert info.manufacturer == MANUFACTURER
         assert info.model == "LightControl Standard v2"
         assert info.name == "Twinstar Pro v3"
-        assert info.sw_version == "VER:3.0.0_c2"
+        assert info.sw_version == "3.0.0_c2"
     finally:
         await coordinator.async_shutdown()
 

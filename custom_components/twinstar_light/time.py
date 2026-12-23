@@ -13,8 +13,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import TwinstarConfigEntry, TwinstarCoordinator
 from .entity import TwinstarEntity
 
-DEFAULT_TIMER_ON = time(9, 0)
-DEFAULT_TIMER_OFF = time(17, 0)
 DEFAULT_BOOST_DURATION = 30
 
 
@@ -67,40 +65,19 @@ class TwinstarTimerTimeEntity(TwinstarEntity, TimeEntity):
 
     @property
     def native_value(self) -> time | None:
-        """Return the timer on or off time from controller readback."""
-        data = self.coordinator.data
-        if data is None:
+        """Return the armed timer's time, or the drafted time while the timer is off."""
+        settings = self.coordinator.timer_settings(self._slot)
+        if settings is None:
             return None
-        timer = data.timer1 if self._slot == 1 else data.timer2
-        if timer is None or not timer.enabled:
-            return None
-        return timer.on_time if self._boundary == "on" else timer.off_time
+        return settings.on_time if self._boundary == "on" else settings.off_time
 
     async def async_set_value(self, value: time) -> None:
-        """Write the full timer schedule with the updated on or off time."""
+        """Change the on or off time. Only an armed timer is written to the controller."""
         normalized = time(value.hour, value.minute)
-        data = self.coordinator.data
-        timer = (data.timer1 if self._slot == 1 else data.timer2) if data is not None else None
-        if timer is not None and timer.enabled and timer.on_time is not None and timer.off_time is not None:
-            on_time = timer.on_time
-            off_time = timer.off_time
-            sunrise = timer.sunrise_minutes
-            sunset = timer.sunset_minutes
-        else:
-            on_time = DEFAULT_TIMER_ON
-            off_time = DEFAULT_TIMER_OFF
-            sunrise = 0
-            sunset = 0
-
         if self._boundary == "on":
-            on_time = normalized
+            await self.coordinator.async_update_timer(self._slot, on_time=normalized)
         else:
-            off_time = normalized
-
-        if self._slot == 1:
-            await self.coordinator.async_set_timer1(on_time, off_time, sunrise, sunset)
-        else:
-            await self.coordinator.async_set_timer2(on_time, off_time, sunrise, sunset)
+            await self.coordinator.async_update_timer(self._slot, off_time=normalized)
 
 
 class TwinstarBoostStartTimeEntity(TwinstarEntity, TimeEntity):

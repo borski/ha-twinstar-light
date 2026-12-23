@@ -66,8 +66,8 @@ class TwinstarFirmwareSensor(TwinstarEntity, SensorEntity):
 
     @property
     def native_value(self) -> str | None:
-        """Return the raw firmware version string."""
-        return self.coordinator.firmware_raw
+        """Return the firmware version without the `VER:` reply prefix."""
+        return self.coordinator.firmware_display
 
 
 class TwinstarSignalStrengthSensor(TwinstarEntity, SensorEntity):

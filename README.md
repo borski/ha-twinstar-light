@@ -84,9 +84,9 @@ Entities are created strictly according to your controller's capabilities. Entit
 |---|---|---|---|
 | `light` | Main light | All | Standard models expose brightness. Pro models expose RGBW (white controls the plant-grow channel). State is always confirmed by readback. |
 | `number` | Red, Green, Blue, Plant channel (0 to 100%) | Pro models | Exact percentage control for each channel, synced with the light entity. |
-| `switch` | Timer 1, Timer 2 | Per capability table | Enabling re-sends the stored schedule. Disabling turns the timer off. Updating Timer 1 automatically checks and restores Timer 2 if the firmware clears it. |
-| `time` | Timer 1 on/off, Timer 2 on/off | Per capability table | Start and end times for each timer. |
-| `number` | Timer 1 and Timer 2 sunrise/sunset (0 to 60 min) | Per capability table | Ramp durations in minutes. |
+| `switch` | Timer 1, Timer 2 | Per capability table | Turning it on sends the schedule shown by the time and ramp entities. Turning it off clears the timer on the light and keeps the schedule in Home Assistant. Updating Timer 1 automatically checks and restores Timer 2 if the firmware clears it. |
+| `time` | Timer 1 on/off, Timer 2 on/off | Per capability table | Start and end times for each timer. While the timer is off, edits are saved in Home Assistant and nothing is sent to the light. While it is on, each edit is written right away. A new device starts at 09:00 to 17:00. |
+| `number` | Timer 1 and Timer 2 sunrise/sunset (0 to 60 min) | Per capability table | Ramp durations in minutes. Same rule as the times. A new device starts at 30 minutes each. |
 | `time`, `number` | Boost 1 and Boost 2 start time and duration | Pro v1 (1 slot), Pro v2 to v4 (2 slots) | Scheduled Boost start time and duration in minutes. |
 | `sensor` | Firmware version (diagnostic) | All | Reported by the controller's `version` query. |
 | `sensor` | Lighting time remaining, Boost time remaining | Models answering `livestatus` | Remaining minutes from `LREM` and `BREM`. |

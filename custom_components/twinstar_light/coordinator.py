@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
 from datetime import datetime, time, timedelta
-from typing import Any, TypeVar
+from typing import Any, Literal, TypeVar
 
 from bleak.backends.device import BLEDevice
 from homeassistant.components import bluetooth
@@ -15,6 +15,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -55,6 +56,76 @@ _LOGGER = logging.getLogger(__name__)
 type TwinstarConfigEntry = ConfigEntry[TwinstarCoordinator]
 
 _T = TypeVar("_T")
+
+TIMER_DRAFT_STORAGE_VERSION = 1
+
+type TimerSlot = Literal[1, 2]
+
+
+@dataclass(frozen=True, slots=True)
+class TimerSettings:
+    """The four user-editable values of a Timer 1 or Timer 2 schedule."""
+
+    on_time: time
+    off_time: time
+    sunrise_minutes: int
+    sunset_minutes: int
+
+
+DEFAULT_TIMER_SETTINGS = TimerSettings(
+    on_time=time(9, 0),
+    off_time=time(17, 0),
+    sunrise_minutes=30,
+    sunset_minutes=30,
+)
+
+
+def timer_draft_storage_key(entry_id: str) -> str:
+    """Return the storage key holding the drafted timer schedules of one config entry."""
+    return f"{DOMAIN}.timer_drafts.{entry_id}"
+
+
+def _timer_settings_to_dict(settings: TimerSettings) -> dict[str, Any]:
+    return {
+        "on_time": settings.on_time.strftime("%H:%M"),
+        "off_time": settings.off_time.strftime("%H:%M"),
+        "sunrise_minutes": settings.sunrise_minutes,
+        "sunset_minutes": settings.sunset_minutes,
+    }
+
+
+def _timer_settings_from_dict(raw: object) -> TimerSettings | None:
+    """Parse one stored draft, returning None for anything malformed."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        on_time = time.fromisoformat(raw["on_time"])
+        off_time = time.fromisoformat(raw["off_time"])
+        sunrise = raw["sunrise_minutes"]
+        sunset = raw["sunset_minutes"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    for minutes in (sunrise, sunset):
+        if isinstance(minutes, bool) or not isinstance(minutes, int) or not 0 <= minutes <= 60:
+            return None
+    return TimerSettings(
+        on_time=time(on_time.hour, on_time.minute),
+        off_time=time(off_time.hour, off_time.minute),
+        sunrise_minutes=sunrise,
+        sunset_minutes=sunset,
+    )
+
+
+def _settings_from_enabled_timer(timer: TimerSchedule | None) -> TimerSettings | None:
+    """Return the schedule stored on the controller, or None when the timer is not armed."""
+    if timer is None or not timer.enabled or timer.on_time is None or timer.off_time is None:
+        return None
+    return TimerSettings(
+        on_time=timer.on_time,
+        off_time=timer.off_time,
+        sunrise_minutes=timer.sunrise_minutes,
+        sunset_minutes=timer.sunset_minutes,
+    )
 
 
 def merge_light_state(base: LightState | None, patch: LightState) -> LightState:
@@ -168,6 +239,18 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
         self._busy_warning_logged: bool = False
         self._last_poll_busy: bool = False
 
+        # A disabled timer stores nothing on the controller, so the schedule the
+        # user is editing lives here until the timer switch arms it.
+        self._timer_drafts: dict[TimerSlot, TimerSettings] = {
+            1: DEFAULT_TIMER_SETTINGS,
+            2: DEFAULT_TIMER_SETTINGS,
+        }
+        self._timer_draft_store: Store[dict[str, Any]] = Store(
+            hass,
+            TIMER_DRAFT_STORAGE_VERSION,
+            timer_draft_storage_key(config_entry.entry_id),
+        )
+
         self._unsub_callbacks: list[Callable[[], None]] = [
             bluetooth.async_register_callback(
                 hass,
@@ -221,6 +304,14 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
         if self.data is not None and self.data.firmware is not None:
             return self.data.firmware
         return self._last_firmware or self._client.firmware
+
+    @property
+    def firmware_display(self) -> str | None:
+        """Return the firmware version without the controller's `VER:` reply prefix."""
+        raw = self.firmware_raw
+        if raw is None:
+            return None
+        return raw[4:] if raw.upper().startswith("VER:") else raw
 
     @property
     def firmware_raw(self) -> str | None:
@@ -295,6 +386,116 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
         self._bt_available = False
         self.async_update_listeners()
 
+    async def async_load_timer_drafts(self) -> None:
+        """Load drafted timer schedules saved by an earlier run."""
+        stored = await self._timer_draft_store.async_load()
+        if not isinstance(stored, dict):
+            return
+        slots: tuple[TimerSlot, ...] = (1, 2)
+        for slot in slots:
+            settings = _timer_settings_from_dict(stored.get(f"timer{slot}"))
+            if settings is not None:
+                self._timer_drafts[slot] = settings
+
+    async def _async_save_timer_drafts(self) -> None:
+        await self._timer_draft_store.async_save(
+            {
+                f"timer{slot}": _timer_settings_to_dict(settings)
+                for slot, settings in self._timer_drafts.items()
+            }
+        )
+
+    async def _async_follow_device_timers(self, state: LightState | None) -> None:
+        """Keep each draft equal to its armed timer so disabling keeps the schedule."""
+        if state is None:
+            return
+        changed = False
+        device_timers: tuple[tuple[TimerSlot, TimerSchedule | None], ...] = (
+            (1, state.timer1),
+            (2, state.timer2),
+        )
+        for slot, timer in device_timers:
+            settings = _settings_from_enabled_timer(timer)
+            if settings is not None and settings != self._timer_drafts[slot]:
+                self._timer_drafts[slot] = settings
+                changed = True
+        if changed:
+            await self._async_save_timer_drafts()
+
+    def _device_timer(self, slot: TimerSlot) -> TimerSchedule | None:
+        if self.data is None:
+            return None
+        return self.data.timer1 if slot == 1 else self.data.timer2
+
+    def timer_settings(self, slot: TimerSlot) -> TimerSettings | None:
+        """Return the schedule to show for a timer.
+
+        An armed timer shows what the controller stores. A disabled timer shows
+        the draft. Returns None while the timer state has not been read.
+        """
+        timer = self._device_timer(slot)
+        if timer is None:
+            return None
+        return _settings_from_enabled_timer(timer) or self._timer_drafts[slot]
+
+    async def async_update_timer(
+        self,
+        slot: TimerSlot,
+        *,
+        on_time: time | None = None,
+        off_time: time | None = None,
+        sunrise_minutes: int | None = None,
+        sunset_minutes: int | None = None,
+    ) -> None:
+        """Change part of a timer schedule.
+
+        An armed timer is rewritten on the controller. A disabled timer only
+        changes the draft, so editing a time never arms a schedule by itself.
+        """
+        armed = _settings_from_enabled_timer(self._device_timer(slot))
+        base = armed or self._timer_drafts[slot]
+        updated = TimerSettings(
+            on_time=on_time if on_time is not None else base.on_time,
+            off_time=off_time if off_time is not None else base.off_time,
+            sunrise_minutes=(
+                sunrise_minutes if sunrise_minutes is not None else base.sunrise_minutes
+            ),
+            sunset_minutes=(
+                sunset_minutes if sunset_minutes is not None else base.sunset_minutes
+            ),
+        )
+        if armed is not None:
+            await self._async_write_timer(slot, updated)
+            return
+        if updated != self._timer_drafts[slot]:
+            self._timer_drafts[slot] = updated
+            await self._async_save_timer_drafts()
+        self.async_update_listeners()
+
+    async def async_enable_timer(self, slot: TimerSlot) -> None:
+        """Arm a timer with its current schedule (the draft when it was disabled)."""
+        settings = (
+            _settings_from_enabled_timer(self._device_timer(slot))
+            or self._timer_drafts[slot]
+        )
+        await self._async_write_timer(slot, settings)
+
+    async def _async_write_timer(self, slot: TimerSlot, settings: TimerSettings) -> None:
+        if slot == 1:
+            await self.async_set_timer1(
+                settings.on_time,
+                settings.off_time,
+                settings.sunrise_minutes,
+                settings.sunset_minutes,
+            )
+        else:
+            await self.async_set_timer2(
+                settings.on_time,
+                settings.off_time,
+                settings.sunrise_minutes,
+                settings.sunset_minutes,
+            )
+
     async def _async_update_data(self) -> LightState:
         """Connect on demand, poll read-only state, sync clock if drifting, and disconnect."""
         now = dt_util.now()
@@ -353,6 +554,8 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
             if self._model_override is None:
                 self._detected_product_type = self._client.capabilities.product_type
 
+        await self._async_follow_device_timers(state)
+
         return replace(
             state,
             firmware=state.firmware or self._last_firmware,
@@ -396,9 +599,11 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
 
         if merge_state is not None:
             updated = merge_state(self.data or LightState(), result)
+            await self._async_follow_device_timers(updated)
             self.async_set_updated_data(updated)
         elif isinstance(result, LightState):
             updated = merge_light_state(self.data, result)
+            await self._async_follow_device_timers(updated)
             self.async_set_updated_data(updated)
 
         return result

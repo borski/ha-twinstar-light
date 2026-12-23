@@ -448,6 +448,11 @@ async def test_send_raw_command_service_success_and_busy(
         "toffall",
         "SCH:RESET",
         "sch:reset:1",
+        "A100_OTA:START",
+        "A1_PCutOff",
+        "R5_TOffAll",
+        "A100OTA:START",
+        "XPCutOff",
     ],
 )
 async def test_send_raw_command_refuses_forbidden_commands_without_ble(

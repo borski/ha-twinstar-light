@@ -65,6 +65,15 @@ def test_read_only_query_list() -> None:
         "sch:reset",
         "\x00SCH:RESET",
         "SCH:RESET:1",
+        "A100_OTA:START",
+        "A1_PCutOff",
+        "R5_TOffAll",
+        "A50_SCH:RESET",
+        "A50_SCH:RESET:1",
+        "R5_T\x00OffAll",
+        "A100OTA:START",
+        "XPCutOff",
+        "foo:ota:bar",
     ],
 )
 def test_forbidden_commands_rejected(forbidden: str) -> None:
@@ -73,6 +82,21 @@ def test_forbidden_commands_rejected(forbidden: str) -> None:
         validate_safe_command(forbidden)
     with pytest.raises(ForbiddenCommandError):
         encode_command(forbidden, caps)
+
+
+@pytest.mark.parametrize(
+    "allowed",
+    [
+        "TOn:0900_2100_30_30",
+        "A100_R100_G100_B100_W100",
+        "BoostTime:1200_30",
+        "T2C:ON:100:100:100:100",
+    ],
+)
+def test_safe_chained_commands_allowed(allowed: str) -> None:
+    caps = get_capabilities(ProductType.PRO_V3)
+    validate_safe_command(allowed)
+    assert encode_command(allowed, caps) == allowed.encode("ascii")
 
 
 def test_empty_and_non_ascii_commands_rejected() -> None:

@@ -449,6 +449,11 @@ class TestReplCommand:
                 "toffall",
                 "SCH:RESET",
                 "sch:reset:1",
+                "A100_OTA:START",
+                "A1_PCutOff",
+                "R5_TOffAll",
+                "A100OTA:START",
+                "XPCutOff",
                 ":quit",
             ]
         )
@@ -463,7 +468,7 @@ class TestReplCommand:
         )
         text = out.getvalue()
         assert code == 0
-        assert text.count("REFUSED:") == 8
+        assert text.count("REFUSED:") == 13
         assert fake.connection_count == 0
         assert fake.command_log == []
         assert not fake.is_connected

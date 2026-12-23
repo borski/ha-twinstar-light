@@ -60,8 +60,10 @@ def validate_safe_command(command: str) -> None:
     """Validate that a command is non-empty printable ASCII and not forbidden.
 
     Refuses OTA commands (`OTA:*`), `PCut*` commands, and factory reset
-    commands (`TOffAll`, `SCH:RESET`) case-insensitively, including attempts
-    obfuscated with leading/trailing/embedded NUL or control characters.
+    commands (`TOffAll`, `SCH:RESET`) case-insensitively on the whole command
+    and on every underscore-chained token, refuses any command containing
+    `ota:` or `pcut` anywhere, and blocks attempts obfuscated with
+    leading/trailing/embedded NUL or control characters.
     """
     cleaned = command.strip(" \t\r\n\x00")
     if not cleaned:
@@ -70,16 +72,24 @@ def validate_safe_command(command: str) -> None:
     collapsed = "".join(
         ch for ch in cleaned if ord(ch) >= 0x20 and ord(ch) != 0x7F
     ).strip().lower()
-    for prefix in _FORBIDDEN_PREFIXES:
-        if collapsed.startswith(prefix):
+
+    candidates = [collapsed, *(part.strip() for part in collapsed.split("_") if part.strip())]
+    for token in candidates:
+        for prefix in _FORBIDDEN_PREFIXES:
+            if token.startswith(prefix):
+                raise ForbiddenCommandError(
+                    f"Command {command!r} is forbidden (blocked prefix {prefix!r})"
+                )
+        if token in _FORBIDDEN_EXACT or token.startswith("sch:reset:"):
             raise ForbiddenCommandError(
-                f"Command {command!r} is forbidden (blocked prefix {prefix!r})"
+                f"Command {command!r} is forbidden (factory reset command)"
             )
 
-    if collapsed in _FORBIDDEN_EXACT or collapsed.startswith("sch:reset:"):
-        raise ForbiddenCommandError(
-            f"Command {command!r} is forbidden (factory reset command)"
-        )
+    for forbidden_sub in _FORBIDDEN_PREFIXES:
+        if forbidden_sub in collapsed:
+            raise ForbiddenCommandError(
+                f"Command {command!r} is forbidden (contains {forbidden_sub!r})"
+            )
 
     stripped = command.strip()
     if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in stripped):

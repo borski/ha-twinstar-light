@@ -2,7 +2,9 @@
 
 All notable changes to this project are documented in this file.
 
-## [0.1.0] (Unreleased)
+## [0.1.0] (2026-12-22)
+
+First release.
 
 ### Fixed after hardware testing (900SA V, firmware `3.0.0_c2`)
 - Turning the light off no longer leaves it showing on. The controller reports `ON` until its fade-out finishes (up to about 2.7 seconds from full brightness), so the client now polls `powerstatus` for up to 5 seconds after `OFF`.

@@ -1,0 +1,247 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "bluetooth_confirm": {
+        "title": "Confirm Twinstar LightControl",
+        "description": "Unofficial integration for Twinstar LightControl dimmers (not affiliated with Twinstar).\n\nSet up **{name}** ({address})?\n\nDetected model: **{model}**\nFirmware: **{firmware}**"
+      },
+      "user": {
+        "title": "Select a Twinstar LightControl",
+        "description": "Unofficial integration for Twinstar LightControl dimmers (not affiliated with Twinstar). Choose a discovered Bluetooth controller to configure.",
+        "data": {
+          "address": "Bluetooth controller"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Twinstar LightControl",
+        "description": "Select a discovered Twinstar controller or enter a replacement Bluetooth address. Home Assistant will connect to verify the device and refresh its model and firmware.",
+        "data": {
+          "address": "Bluetooth address"
+        }
+      }
+    },
+    "error": {
+      "device_busy": "The light is busy. The Twinstar app may be connected.",
+      "cannot_connect": "Unable to connect to the Twinstar controller. Make sure it is powered on and in Bluetooth range, then try again."
+    },
+    "abort": {
+      "already_configured": "This Twinstar controller is already configured.",
+      "not_twinstar_device": "This Bluetooth device does not expose the Twinstar LightControl GATT service.",
+      "cannot_connect": "Unable to connect to the Twinstar controller.",
+      "device_busy": "The light is busy. The Twinstar app may be connected."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Twinstar LightControl options",
+        "description": "Adjust polling, idle Bluetooth disconnect behavior, or override the detected controller model.",
+        "data": {
+          "model_override": "Controller model",
+          "poll_interval": "Poll interval (minutes)",
+          "idle_disconnect": "Idle disconnect timeout (seconds)"
+        },
+        "data_description": {
+          "model_override": "Keep Auto-detect unless your controller was misidentified.",
+          "poll_interval": "How often Home Assistant connects briefly to refresh state (1 to 60 minutes).",
+          "idle_disconnect": "How long to keep the Bluetooth connection open after a command before disconnecting so the official app can connect (2 to 60 seconds)."
+        }
+      }
+    }
+  },
+  "selector": {
+    "model_override": {
+      "options": {
+        "auto": "Auto-detect",
+        "standard_v1": "LightControl Standard v1",
+        "standard_v2": "LightControl Standard v2",
+        "standard_v3": "LightControl Standard v3",
+        "standard_v4": "LightControl Standard v4",
+        "pro_v1": "LightControl Pro v1",
+        "pro_v2": "LightControl Pro v2",
+        "pro_v3": "LightControl Pro v3",
+        "pro_v4": "LightControl Pro v4",
+        "pro_b_plus": "LightControl Pro B+"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "sync_clock": {
+        "name": "Sync clock"
+      }
+    },
+    "number": {
+      "red_channel": {
+        "name": "Red channel"
+      },
+      "green_channel": {
+        "name": "Green channel"
+      },
+      "blue_channel": {
+        "name": "Blue channel"
+      },
+      "plant_channel": {
+        "name": "Plant channel"
+      },
+      "timer1_sunrise": {
+        "name": "Timer 1 sunrise"
+      },
+      "timer1_sunset": {
+        "name": "Timer 1 sunset"
+      },
+      "timer2_sunrise": {
+        "name": "Timer 2 sunrise"
+      },
+      "timer2_sunset": {
+        "name": "Timer 2 sunset"
+      },
+      "boost1_duration": {
+        "name": "Boost 1 duration"
+      },
+      "boost2_duration": {
+        "name": "Boost 2 duration"
+      }
+    },
+    "sensor": {
+      "firmware_version": {
+        "name": "Firmware version"
+      },
+      "lighting_time_remaining": {
+        "name": "Lighting time remaining"
+      },
+      "boost_time_remaining": {
+        "name": "Boost time remaining"
+      }
+    },
+    "switch": {
+      "boost": {
+        "name": "Boost"
+      },
+      "timer1": {
+        "name": "Timer 1"
+      },
+      "timer2": {
+        "name": "Timer 2"
+      }
+    },
+    "time": {
+      "timer1_on": {
+        "name": "Timer 1 on time"
+      },
+      "timer1_off": {
+        "name": "Timer 1 off time"
+      },
+      "timer2_on": {
+        "name": "Timer 2 on time"
+      },
+      "timer2_off": {
+        "name": "Timer 2 off time"
+      },
+      "boost1_start": {
+        "name": "Boost 1 start time"
+      },
+      "boost2_start": {
+        "name": "Boost 2 start time"
+      }
+    }
+  },
+  "exceptions": {
+    "device_busy": {
+      "message": "The light is busy. The Twinstar app may be connected."
+    },
+    "cannot_connect": {
+      "message": "Unable to connect to the Twinstar controller."
+    },
+    "forbidden_command": {
+      "message": "That command is blocked for safety. OTA and factory reset commands are not allowed."
+    },
+    "unsupported_command": {
+      "message": "This Twinstar controller model does not support that feature."
+    },
+    "command_failed": {
+      "message": "Failed to send command to the Twinstar controller: {error}"
+    }
+  },
+  "services": {
+    "set_timer": {
+      "name": "Set timer",
+      "description": "Configure Timer 1 or Timer 2 on a Twinstar LightControl controller.",
+      "fields": {
+        "timer": {
+          "name": "Timer slot",
+          "description": "Timer slot to configure (1 or 2)."
+        },
+        "on_time": {
+          "name": "On time",
+          "description": "Daily time when the timer turns on."
+        },
+        "off_time": {
+          "name": "Off time",
+          "description": "Daily time when the timer turns off."
+        },
+        "sunrise_minutes": {
+          "name": "Sunrise ramp",
+          "description": "Sunrise ramp duration in minutes (0 to 60)."
+        },
+        "sunset_minutes": {
+          "name": "Sunset ramp",
+          "description": "Sunset ramp duration in minutes (0 to 60)."
+        },
+        "color_red": {
+          "name": "Timer 2 red channel",
+          "description": "Optional red channel percentage (0 to 100) for Timer 2."
+        },
+        "color_green": {
+          "name": "Timer 2 green channel",
+          "description": "Optional green channel percentage (0 to 100) for Timer 2."
+        },
+        "color_blue": {
+          "name": "Timer 2 blue channel",
+          "description": "Optional blue channel percentage (0 to 100) for Timer 2."
+        },
+        "color_white": {
+          "name": "Timer 2 plant channel",
+          "description": "Optional plant white channel percentage (0 to 100) for Timer 2."
+        },
+        "disable_timer2_color": {
+          "name": "Disable Timer 2 custom color",
+          "description": "Send T2C:OFF to disable Timer 2 custom color mix."
+        }
+      }
+    },
+    "set_boost_schedule": {
+      "name": "Set Boost schedule",
+      "description": "Configure or disable scheduled Boost slot 1 or 2.",
+      "fields": {
+        "slot": {
+          "name": "Boost slot",
+          "description": "Boost schedule slot (1 or 2)."
+        },
+        "enabled": {
+          "name": "Enabled",
+          "description": "Set to false to disable the Boost schedule slot."
+        },
+        "start_time": {
+          "name": "Start time",
+          "description": "Daily time when the Boost schedule starts."
+        },
+        "duration_minutes": {
+          "name": "Duration",
+          "description": "Boost duration in minutes."
+        }
+      }
+    },
+    "send_raw_command": {
+      "name": "Send raw command",
+      "description": "Send a raw ASCII command to the Twinstar controller and return the reply. Refuses OTA and factory reset commands.",
+      "fields": {
+        "command": {
+          "name": "Command",
+          "description": "ASCII command string to write to 0xdead."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "domain": "twinstar_light",
+  "name": "Twinstar LightControl",
+  "bluetooth": [
+    {
+      "connectable": true,
+      "local_name": "Twinstar*"
+    },
+    {
+      "connectable": true,
+      "local_name": "TWINSTAR*"
+    },
+    {
+      "connectable": true,
+      "local_name": "LightControl*"
+    }
+  ],
+  "categories": [
+    "lighting.led_strips_controllers",
+    "pets"
+  ],
+  "codeowners": [
+    "@borski"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "bluetooth"
+  ],
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/borski/ha-twinstar-light",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/borski/ha-twinstar-light/issues",
+  "loggers": [
+    "custom_components.twinstar_light.protocol"
+  ],
+  "requirements": [],
+  "version": "0.1.0"
+}

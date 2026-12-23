@@ -1,0 +1,94 @@
+{
+  "entity": {
+    "button": {
+      "sync_clock": {
+        "default": "mdi:clock-check-outline"
+      }
+    },
+    "number": {
+      "red_channel": {
+        "default": "mdi:palette-outline"
+      },
+      "green_channel": {
+        "default": "mdi:palette-outline"
+      },
+      "blue_channel": {
+        "default": "mdi:palette-outline"
+      },
+      "plant_channel": {
+        "default": "mdi:sprout"
+      },
+      "timer1_sunrise": {
+        "default": "mdi:weather-sunset-up"
+      },
+      "timer1_sunset": {
+        "default": "mdi:weather-sunset-down"
+      },
+      "timer2_sunrise": {
+        "default": "mdi:weather-sunset-up"
+      },
+      "timer2_sunset": {
+        "default": "mdi:weather-sunset-down"
+      },
+      "boost1_duration": {
+        "default": "mdi:timer-outline"
+      },
+      "boost2_duration": {
+        "default": "mdi:timer-outline"
+      }
+    },
+    "sensor": {
+      "firmware_version": {
+        "default": "mdi:chip"
+      },
+      "lighting_time_remaining": {
+        "default": "mdi:timer-sand"
+      },
+      "boost_time_remaining": {
+        "default": "mdi:flash-outline"
+      }
+    },
+    "switch": {
+      "boost": {
+        "default": "mdi:flash"
+      },
+      "timer1": {
+        "default": "mdi:calendar-clock"
+      },
+      "timer2": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "time": {
+      "timer1_on": {
+        "default": "mdi:clock-start"
+      },
+      "timer1_off": {
+        "default": "mdi:clock-end"
+      },
+      "timer2_on": {
+        "default": "mdi:clock-start"
+      },
+      "timer2_off": {
+        "default": "mdi:clock-end"
+      },
+      "boost1_start": {
+        "default": "mdi:clock-fast"
+      },
+      "boost2_start": {
+        "default": "mdi:clock-fast"
+      }
+    }
+  },
+  "services": {
+    "set_timer": {
+      "service": "mdi:calendar-clock"
+    },
+    "set_boost_schedule": {
+      "service": "mdi:flash-outline"
+    },
+    "send_raw_command": {
+      "service": "mdi:console-line"
+    }
+  }
+}

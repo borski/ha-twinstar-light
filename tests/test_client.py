@@ -40,6 +40,8 @@ def _make_client(
     retry_wait_seconds: float = 0.0,
     max_retries: int = 3,
     use_cached_device: bool = False,
+    power_settle_seconds: float = 1.0,
+    power_settle_poll_seconds: float = 0.01,
 ) -> TwinstarClient:
     provider = fake.make_ble_device if use_cached_device else fake.device_provider
     return TwinstarClient(
@@ -52,6 +54,8 @@ def _make_client(
         query_wait_seconds=query_wait_seconds,
         retry_wait_seconds=retry_wait_seconds,
         max_retries=max_retries,
+        power_settle_seconds=power_settle_seconds,
+        power_settle_poll_seconds=power_settle_poll_seconds,
     )
 
 
@@ -88,7 +92,7 @@ async def test_pro_v3_factory_poll_and_unsupported_timer2color_caching() -> None
     assert state.boost1.enabled is False
     assert state.boost2 is not None
     assert state.boost2.enabled is False
-    assert state.boost_manual_active is False
+    assert state.boost_active is False
     assert state.schedule_enabled is False
     assert state.schedule_day is not None
     assert state.schedule_day.enabled is False
@@ -401,6 +405,57 @@ async def test_lock_ordering_under_concurrent_commands() -> None:
 
 
 @pytest.mark.asyncio
+async def test_set_power_off_waits_out_fade_before_reporting() -> None:
+    """Hardware keeps reporting ON while it fades out after OFF (up to ~2.7 s from 100%)."""
+    fake = FakeTwinstarDevice("pro_v3", power_off_lag_reads=4)
+    client = _make_client(fake, ProductType.PRO_V3)
+
+    assert (await client.set_power(True)).power is True
+
+    fake.reset_logs()
+    off_state = await client.set_power(False)
+    assert off_state.power is False
+    assert fake.written_commands[0] == "OFF"
+    assert fake.written_commands.count("OFF") == 1
+    assert fake.written_commands.count("powerstatus") == 5
+
+    # ON reports immediately, so turning back on takes a single readback.
+    fake.reset_logs()
+    assert (await client.set_power(True)).power is True
+    assert fake.written_commands.count("powerstatus") == 1
+    await client.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_set_power_off_returns_reported_state_when_settle_window_expires() -> None:
+    """If the light never reports OFF inside the settle window, return what it reports."""
+    fake = FakeTwinstarDevice("pro_v3", power_off_lag_reads=1000)
+    client = _make_client(
+        fake,
+        ProductType.PRO_V3,
+        power_settle_seconds=0.05,
+        power_settle_poll_seconds=0.01,
+    )
+    await client.set_power(True)
+
+    fake.reset_logs()
+    off_state = await client.set_power(False)
+    assert off_state.power is True
+    assert fake.written_commands.count("OFF") == 1
+    assert client.is_connected is True
+
+    # A zero settle window degrades to a single readback.
+    fake_single = FakeTwinstarDevice("pro_v3", power_off_lag_reads=1000)
+    client_single = _make_client(fake_single, ProductType.PRO_V3, power_settle_seconds=0.0)
+    await client_single.set_power(True)
+    fake_single.reset_logs()
+    assert (await client_single.set_power(False)).power is True
+    assert fake_single.written_commands.count("powerstatus") == 1
+    await client.disconnect()
+    await client_single.disconnect()
+
+
+@pytest.mark.asyncio
 async def test_set_power_and_pro_v3_low_brightness_quirk() -> None:
     fake = FakeTwinstarDevice("pro_v3")
     client = _make_client(fake, ProductType.PRO_V3)
@@ -541,18 +596,10 @@ async def test_timer1_restores_timer2_even_when_timer2color_unanswered() -> None
 
 
 @pytest.mark.asyncio
-async def test_boost_manual_and_scheduled_v3_and_v1() -> None:
-    # Pro v3: manual boost + 2 scheduled slots.
+async def test_boost_scheduled_v3_and_v1() -> None:
+    # Pro v3: 2 scheduled slots.
     fake_v3 = FakeTwinstarDevice("pro_v3")
     client_v3 = _make_client(fake_v3, ProductType.PRO_V3)
-
-    b_on = await client_v3.set_boost_manual(True)
-    assert b_on.boost_manual_active is True
-    assert b_on.live_status is not None
-    assert b_on.live_status.boost_remaining_minutes == 60
-
-    b_off = await client_v3.set_boost_manual(False)
-    assert b_off.boost_manual_active is False
 
     slot1 = await client_v3.set_boost_schedule(1, time(13, 0), 45)
     assert slot1.enabled is True
@@ -581,11 +628,6 @@ async def test_boost_manual_and_scheduled_v3_and_v1() -> None:
     v1_off = await client_v1.disable_boost_schedule(1)
     assert v1_off.enabled is False
     assert "BoostTime:0000_001" in fake_v1.written_commands
-
-    # Manual boost on v1 where livestatus is unanswered still completes cleanly.
-    v1_manual = await client_v1.set_boost_manual(True)
-    assert v1_manual.live_status is None
-    assert "livestatus" in client_v1.unsupported_queries
     await client_v1.disconnect()
 
 
@@ -727,27 +769,6 @@ async def test_primer_retries_and_timer1_edge_cases() -> None:
     assert "timer2color" in client_nw.unsupported_queries
     await client_nw.disconnect()
 
-    # Manual boost when both booststate and livestatus are unanswered still completes cleanly.
-    fake_silent = FakeTwinstarDevice(
-        "pro_v3",
-        unanswered_queries={"booststate", "livestatus", "timer2color"},
-    )
-    client_silent = _make_client(fake_silent, ProductType.PRO_V3)
-    b_res = await client_silent.set_boost_manual(True)
-    assert b_res.boost1 is None
-    assert b_res.live_status is None
-    assert b_res.boost_manual_active is None
-    await client_silent.disconnect()
-
-    # Manual boost fallback to boost1.active when livestatus is unavailable (v2+ boost1 YES).
-    fake_v2 = FakeTwinstarDevice("pro_v2", unanswered_queries={"livestatus"})
-    fake_v2.boost1.enabled = True
-    client_v2 = _make_client(fake_v2, ProductType.PRO_V2)
-    b_v2 = await client_v2.set_boost_manual(True)
-    assert b_v2.live_status is None
-    assert b_v2.boost_manual_active is True
-    await client_v2.disconnect()
-
 
 @pytest.mark.asyncio
 async def test_default_connect_paths_mocked(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -822,7 +843,6 @@ async def test_default_connect_paths_mocked(monkeypatch: pytest.MonkeyPatch) -> 
         "set_timer2",
         "disable_timer2",
         "set_timer2_color",
-        "set_boost_manual",
         "set_boost_schedule",
         "disable_boost_schedule",
         "sync_clock",
@@ -844,7 +864,6 @@ async def test_all_control_methods_disconnect_on_error(operation: str) -> None:
         "set_timer2": lambda: client.set_timer2(time(10, 0), time(18, 0)),
         "disable_timer2": lambda: client.disable_timer2(),
         "set_timer2_color": lambda: client.set_timer2_color(ColorChannels(50, 50, 50, 50)),
-        "set_boost_manual": lambda: client.set_boost_manual(True),
         "set_boost_schedule": lambda: client.set_boost_schedule(1, time(12, 0), 30),
         "disable_boost_schedule": lambda: client.disable_boost_schedule(1),
         "sync_clock": lambda: client.sync_clock(datetime(2026, 12, 22, 12, 0, 0)),
@@ -987,7 +1006,7 @@ async def test_regression_p2_5_6_7_8_boost2_disable_timer1_disconnect_and_init()
     assert state_b2.boost1.enabled is False
     assert state_b2.boost2 is not None
     assert state_b2.boost2.enabled is True
-    assert state_b2.boost_manual_active is True
+    assert state_b2.boost_active is True
 
     # P2 #6: disable_timer1() restores Timer 2 + Timer 2 color if TOff wipes them.
     fake_t1 = FakeTwinstarDevice(

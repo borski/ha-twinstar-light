@@ -44,10 +44,10 @@ Queries are performed as a write to `0xdead` (write with response), a short turn
 
 Two behavioral quirks of `0xfef4` were confirmed on hardware:
 
-1. **Stale persistence (HARDWARE)**: `0xfef4` retains the previous reply indefinitely across connections until overwritten by a new answered query.
+1. **The reply slot re-answers the last answered query (HARDWARE)**: `0xfef4` is not a one-shot buffer. Every read returns a fresh answer to the most recent query that produced a reply, including after reconnecting. Example: with `livestatus` as the last query, writing `ON` and then reading `0xfef4` returned `LIVE:PWR=ON,...` without asking again. With `colorvalues` as the last query, writing `R0_G0_B100_W0` and reading returned `CL:0,0,100,0`.
 2. **Silent drop on unsupported queries (HARDWARE)**: When a query produces no reply (for example, `timer2color` on firmware `3.0.0_c2` with no Timer 2 configured), `0xfef4` stays unchanged and returns the previous query's text.
 
-Reliable clients must validate that the text read from `0xfef4` matches the expected shape of the query sent, retry briefly on stale mismatch, and prime `0xfef4` with a different-shape query (such as `version` or `powerstatus`) if the buffered reply already shares the target query's shape.
+Reliable clients must validate that the text read from `0xfef4` matches the expected shape of the query sent and retry briefly on mismatch. This client also primes `0xfef4` with a different-shape query (such as `version`) when the slot already holds a reply of the target query's shape. On firmware `3.0.0_c2` that primer is redundant, because a same-shape reply is always fresh. It is kept because other firmware is untested.
 
 ## Product Families and Model Detection (APP)
 
@@ -102,7 +102,7 @@ All commands are plain ASCII strings written to `0xdead`. The official app sends
 
 ### Boost (Pro v1 to v4, not Pro B+)
 
-- **Manual toggle**: `BoostOn` / `BoostOff`.
+- **Manual toggle (not implemented)**: `BoostOn` / `BoostOff` exist in the app's command builder, but nothing in app 2.1.6 calls them. On Pro v3 hardware `BoostOn` produced one visible blink and no change in `livestatus` (`BREM` stayed `0`) or `booststate` over 15 seconds (HARDWARE). This integration does not send either command.
 - **Scheduled Boost**: `BoostTime:HHMM_<minutes>` (slot 1) and `BoostTime2:HHMM_<minutes>` (slot 2, v2+).
 - **Disable scheduled Boost**: `BoostOff1` and `BoostOff2` on v2+. On v1, disabling sends `BoostTime:0000_001`.
 
@@ -130,8 +130,8 @@ All commands are plain ASCII strings written to `0xdead`. The official app sends
 | `colorvalues` | `CL:r,g,b,w` | HARDWARE, APP |
 | `version` | `VER:<x.y.z>_<chip>` (for example `VER:3.0.0_c2`) or `BLINE` variant | HARDWARE, APP |
 | `username` | `USER:<name>` or `USER:NONE` | HARDWARE, APP |
-| `timerstate` | v2+: `T1:HHMM_HHMM_<sunrise>_<sunset>_<brightness>_ON` or `T1:NONE`. v1: `TOn:HHMM_HHMM_<sunrise>_<sunset>` or `TOff`. | HARDWARE (`T1:NONE`), APP |
-| `timer2state` | `T2:HHMM_HHMM_<sunrise>_<sunset>_<brightness>_ON` or `T2:NONE` | HARDWARE (`T2:NONE`), APP |
+| `timerstate` | v2+: `T1:HHMM_HHMM_<sunrise>_<sunset>_<brightness>_<ON or OFF>` or `T1:NONE`. The trailing field is not an enabled flag (see Timer results below). v1: `TOn:HHMM_HHMM_<sunrise>_<sunset>` or `TOff`. | HARDWARE, APP |
+| `timer2state` | `T2:HHMM_HHMM_<sunrise>_<sunset>_<brightness>_<ON or OFF>` or `T2:NONE` | HARDWARE (`T2:NONE`), APP |
 | `timer2color` | `T2C:ON:rrr:ggg:bbb:www` or `T2C:OFF:...` (may return no reply if Timer 2 is unset) | APP, HARDWARE (no reply when unset) |
 | `booststate` | v2+: `B1:HHMM_<minutes>_YES` or `B1:NONE`. v1: `BoostOn:HHMM_<minutes>` or `BoostOff`. | HARDWARE (`B1:NONE`), APP |
 | `boost2state` | `B2:HHMM_<minutes>_YES` or `B2:NONE` | HARDWARE (`B2:NONE`), APP |
@@ -163,29 +163,64 @@ All 14 read-only queries were executed once over direct BLE against a 900SA V un
 
 Reading `0xfef5` returned the exact local wall-clock time to the second (HARDWARE).
 
+### Write Command Results (2026-12-22)
+
+Set commands were sent to the same unit over direct BLE with a person watching the light. Readbacks below are raw replies.
+
+**Power**
+
+- `ON` and `OFF` (uppercase) work. `ON` is reported immediately: `powerstatus` answered `ON` 150 ms after the write.
+- `OFF` fades the light out, and the controller keeps reporting `ON` until the fade finishes. Measured time from the `OFF` write until `powerstatus` answered `OFF`: under 0.6 s from 2% brightness, between 0.6 and 1.3 s from 30%, between 2.0 and 2.7 s from 100%. Clients must poll after `OFF` instead of trusting one early read.
+- Brightness and channel levels survive an off/on cycle.
+
+**Brightness and channels**
+
+- `A30` and `A3` while on take effect immediately with matching `brightlevel` readback. The light stays lit and flicker-free at 3% and 2%.
+- Combined channel writes without `A` (`R100_G0_B0_W0`, `R0_G100_B0_W0`, `R0_G0_B100_W0`, `R0_G0_B0_W100`) are accepted in one write, and `colorvalues` matches each. Master brightness stayed at 30 throughout, so channels are independent of `A`.
+- `R`, `G`, and `B` each light only their own diodes. `W` lights every remaining diode, which on the 900SA V is two visually different emitter types.
+- Turning on from off at 2% with the app's sequence (`A3`, `ON`, `A2`) produced a lit light reporting `ON` and `2`. Whether a plain `ON` then `A2` misbehaves was not tested.
+- Not tested: a combined write that includes `A` (`A.._R.._G.._B.._W..`).
+
+**Timer 1**
+
+- `TOn:2051_2053_1_1` was answered by `timerstate` as `T1:2051_2053_1_1_100_OFF`. The timer fired at 20:51:00 by the controller clock. A second timer, `TOn:2100_2103_0_0`, read back as `T1:2100_2103_0_0_100_OFF`, and the light was seen lit during its window and reported `OFF` at 21:03.
+- The trailing `ON`/`OFF` field is therefore not an enabled flag. Its meaning is unknown. The official app's timer screen ignores it and treats any `T1:` reply with a schedule as an enabled timer. This integration does the same.
+- Sunrise starts at the on time. Sunset ends at the off time, so it starts at off time minus the sunset duration. With a 2 minute window and 1 minute ramps the light spent no time at full output.
+- During a ramp `livestatus` reports the real output: `BRI` climbed 3, 8, 12 ... 100 over 60 s and back down, and `RAMP` read `SUNRISE:<seconds left>:<current brightness>` then `SUNSET:<seconds left>:<current brightness>`. `brightlevel` stayed at the target (`100`) the whole time. `LREM` counted down 2, 1, 0 minutes.
+- After the window the timer stays stored. `TOff` clears it and `timerstate` returns `T1:NONE`.
+- Not tested: Timer 2, `timer2color` with Timer 2 set, whether writing Timer 1 clears Timer 2, and the sampled value of the trailing field inside an active window.
+
+**Boost**
+
+- `BoostOn` and `BoostOff`: see the Boost command section. One blink, no status change.
+- Scheduled Boost (`BoostTime:`) was not tested on hardware.
+
+**Not tested on hardware**: clock write to `0xfef5`, notifications on `0xfef5`, `USER:` rename, Plant Start commands.
+
 ### `livestatus` Field Notes
 
-The `livestatus` keys below are matched by name to the app's snapshot fields. These meanings are reasoned inferences rather than hardware-verified behaviors, and clients should tolerate unknown keys:
+The `livestatus` keys below are matched by name to the app's snapshot fields. Entries marked HARDWARE were observed changing on the 900SA V. The rest are inferences, and clients should tolerate unknown keys:
 
-- `PWR`: Power state (`ON` / `OFF`)
-- `BRI`: Master brightness (`0` to `100`)
-- `LREM`: Lighting minutes remaining
+- `PWR`: Power state (`ON` / `OFF`) (HARDWARE)
+- `BRI`: Actual output brightness right now (`0` to `100`). Equals the master brightness when idle and tracks the ramp during sunrise and sunset (HARDWARE)
+- `LREM`: Lighting minutes remaining in the active timer window (HARDWARE)
 - `BREM`: Boost minutes remaining
 - `WAVG`, `MAVG`: Weekly and monthly average brightness
 - `MUSE`: Monthly average usage minutes
 - `DAYS`: Completed tracking days
-- `PREV`, `RAMP`: Not yet decoded (likely previous power/brightness state and active sunrise/sunset ramp progress)
+- `RAMP`: `IDLE:0:0` when no ramp is running, otherwise `SUNRISE:<seconds left>:<current brightness>` or `SUNSET:<seconds left>:<current brightness>` (HARDWARE)
+- `PREV`: Not decoded. It read `OFF:0` through every test
 
 ## Open Questions Pending Hardware Verification
 
-No write commands have been sent to hardware yet. The following items remain to be confirmed (see [hardware-acceptance.md](hardware-acceptance.md)):
+Power, brightness, channel, and Timer 1 writes are verified on Pro v3 (see Write Command Results). Still open (see [hardware-acceptance.md](hardware-acceptance.md)):
 
-1. Whether `ON` and `OFF` (uppercase) control power as expected on Pro v3.
-2. Whether `A`, `R`, `G`, `B`, `W`, and combined `A.._R.._G.._B.._W..` writes work, and whether `colorvalues` stays independent of master brightness `A`.
-3. Whether the Pro v3 low-brightness turn-on sequence (`A3`, `ON`, `A2`) is needed on firmware `3.0.0_c2`.
-4. Whether `timer2color` starts answering once Timer 2 is configured.
-5. Whether writing Timer 1 clears Timer 2 on firmware `3.0.0_c2`.
-6. Whether manual `BoostOn` turns itself off automatically or stays active until `BoostOff`.
-7. What `PREV` and `RAMP` look like in `livestatus` during an active sunrise or sunset.
-8. Whether `0xfef5` sends any useful notifications.
-9. Dialect details for v1 controllers (null terminator requirement, clock write target `0xdead`, manual Boost support) and other untested model families.
+1. Whether a combined write that includes `A` (`A.._R.._G.._B.._W..`) works.
+2. Whether the Pro v3 low-brightness turn-on sequence (`A3`, `ON`, `A2`) is needed, or only harmless, on firmware `3.0.0_c2`.
+3. Whether `timer2color` starts answering once Timer 2 is configured.
+4. Whether writing Timer 1 clears Timer 2 on firmware `3.0.0_c2`.
+5. What the trailing `ON`/`OFF` field in `timerstate` and `timer2state` replies means.
+6. Whether scheduled Boost works and how `BREM` and the `booststate` flag behave during a Boost window.
+7. What `PREV` in `livestatus` means.
+8. Whether `0xfef5` accepts a clock write as the app does, and whether it sends any useful notifications.
+9. Dialect details for v1 controllers (null terminator requirement, clock write target `0xdead`) and every model family other than Pro v3.

@@ -30,7 +30,6 @@ from .commands import (
     QUERY_TIMER2_COLOR,
     QUERY_USERNAME,
     QUERY_VERSION,
-    build_boost_manual_command,
     build_boost_schedule_command,
     build_boost_schedule_off_command,
     build_brightness_command,
@@ -114,11 +113,10 @@ def _derive_boost_active(
     boost1: BoostSchedule | None,
     boost2: BoostSchedule | None = None,
 ) -> bool | None:
-    """Derive active boost status strictly from device readback fields.
+    """Derive whether Boost is running, strictly from device readback fields.
 
-    Single-place helper for SPEC section 12: whether manual BoostOn updates
-    BREM in `livestatus` or the active flag in `booststate` is unverified until
-    hardware acceptance testing.
+    Prefers `BREM` in `livestatus`, then the active flag in `booststate` /
+    `boost2state`.
     """
     if live_status is not None and live_status.boost_remaining_minutes is not None:
         return live_status.boost_remaining_minutes > 0
@@ -186,6 +184,8 @@ class TwinstarClient:
         query_wait_seconds: float = 0.15,
         retry_wait_seconds: float = 0.10,
         max_retries: int = 3,
+        power_settle_seconds: float = 5.0,
+        power_settle_poll_seconds: float = 0.3,
     ) -> None:
         if idle_disconnect_seconds <= 0:
             raise ValueError("idle_disconnect_seconds must be positive")
@@ -198,6 +198,8 @@ class TwinstarClient:
         self._query_wait_seconds = query_wait_seconds
         self._retry_wait_seconds = retry_wait_seconds
         self._max_retries = max_retries
+        self._power_settle_seconds = max(0.0, power_settle_seconds)
+        self._power_settle_poll_seconds = max(0.01, power_settle_poll_seconds)
 
         self._lock = asyncio.Lock()
         self._client: BleakClientLike | None = None
@@ -724,7 +726,7 @@ class TwinstarClient:
                         )
                         clock = await self._sync_clock_locked(client, target_now)
 
-                boost_manual_active = _derive_boost_active(
+                boost_active = _derive_boost_active(
                     live_status=live_status,
                     boost1=boost1,
                     boost2=boost2,
@@ -739,7 +741,7 @@ class TwinstarClient:
                     timer2_color=timer2_color,
                     boost1=boost1,
                     boost2=boost2,
-                    boost_manual_active=boost_manual_active,
+                    boost_active=boost_active,
                     schedule_enabled=schedule_enabled,
                     schedule_day=schedule_day,
                     schedule_list=schedule_list,
@@ -848,7 +850,7 @@ class TwinstarClient:
                     await self._write_command_locked(client, cmd)
                     await asyncio.sleep(self._query_wait_seconds)
 
-                power = parse_power(await self._query_locked(client, QUERY_POWER))
+                power = await self._read_settled_power_locked(client, on)
                 read_brightness: int | None = None
                 if on and brightness is not None:
                     read_brightness = parse_brightness(
@@ -859,6 +861,35 @@ class TwinstarClient:
                 raise
             self._schedule_idle_disconnect()
             return LightState(power=power, brightness=read_brightness)
+
+    async def _read_settled_power_locked(
+        self,
+        client: BleakClientLike,
+        expected: bool,
+    ) -> bool:
+        """Read `powerstatus` until it matches the requested state or the settle window ends.
+
+        Hardware (Pro v3, firmware 3.0.0_c2) fades out on `OFF` and keeps reporting
+        `ON` until the fade finishes. It reported `OFF` within 0.6 s from 2%
+        brightness, 1.3 s from 30%, and 2.7 s from 100%. `ON` reports immediately.
+        A single early read would leave the light showing on after it was turned off.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._power_settle_seconds
+        while True:
+            power = parse_power(await self._query_locked(client, QUERY_POWER))
+            if power == expected:
+                return power
+            if loop.time() >= deadline:
+                _LOGGER.debug(
+                    "%s still reports power=%s after %.1fs (requested %s)",
+                    self._name,
+                    power,
+                    self._power_settle_seconds,
+                    expected,
+                )
+                return power
+            await asyncio.sleep(self._power_settle_poll_seconds)
 
     async def set_brightness(self, level: int) -> int:
         """Set master brightness (`A<0-100>`) and return the read-back brightness."""
@@ -1121,49 +1152,6 @@ class TwinstarClient:
                 raise
             self._schedule_idle_disconnect()
             return read_color
-
-    async def set_boost_manual(self, on: bool) -> LightState:
-        """Toggle manual Boost (`BoostOn`/`BoostOff`) and read back status."""
-        cmd = build_boost_manual_command(on, self._capabilities)
-        async with self._lock:
-            self._cancel_idle_timer()
-            self._activity_seq += 1
-            try:
-                client = await self._ensure_connected_locked()
-                await self._write_command_locked(client, cmd)
-                await asyncio.sleep(self._query_wait_seconds)
-
-                boost1: BoostSchedule | None = None
-                if QUERY_BOOST1 not in self._unsupported_queries:
-                    try:
-                        boost1 = parse_boost1_state(
-                            await self._query_locked(client, QUERY_BOOST1)
-                        )
-                    except NoReplyError:
-                        self._unsupported_queries.add(QUERY_BOOST1)
-
-                live_status: LiveStatus | None = None
-                if QUERY_LIVE_STATUS not in self._unsupported_queries:
-                    try:
-                        live_status = parse_live_status(
-                            await self._query_locked(client, QUERY_LIVE_STATUS)
-                        )
-                    except NoReplyError:
-                        self._unsupported_queries.add(QUERY_LIVE_STATUS)
-
-                boost_manual_active = _derive_boost_active(
-                    live_status=live_status,
-                    boost1=boost1,
-                )
-            except BaseException:
-                await self._disconnect_locked()
-                raise
-            self._schedule_idle_disconnect()
-            return LightState(
-                boost1=boost1,
-                live_status=live_status,
-                boost_manual_active=boost_manual_active,
-            )
 
     async def set_boost_schedule(
         self,

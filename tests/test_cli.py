@@ -167,7 +167,7 @@ class TestStandaloneConstraintsAndHelpers:
                 active=True,
             ),
             boost2=BoostSchedule(enabled=False),
-            boost_manual_active=True,
+            boost_active=True,
             schedule_enabled=True,
             schedule_day=ScheduleDay(enabled=True, day=5, total_days=60),
             schedule_list=ScheduleList(enabled=True, count=60, page=1, values=(50, 55)),
@@ -196,7 +196,7 @@ class TestStandaloneConstraintsAndHelpers:
         assert "brightness 90%" in rendered
         assert "ON (R=50% G=40% B=30% W=20%)" in rendered
         assert "ON (12:00, 60m) [active=YES]" in rendered
-        assert "Manual Boost:   ACTIVE" in rendered
+        assert "Boost active:   YES" in rendered
         assert "day 5/60" in rendered
         assert "60 entries" in rendered
         assert "LREM=120m, BREM=30m" in rendered

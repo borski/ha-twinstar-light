@@ -63,7 +63,6 @@ def test_capability_table_covers_all_nine_models() -> None:
         assert caps.has_timer1 is True
         assert caps.command_terminator == b""
         assert caps.channels_independent_of_master is True
-        assert caps.manual_boost_auto_expires is False
 
     # Standard models have no RGBW and no Boost
     for std_type in (
@@ -78,7 +77,6 @@ def test_capability_table_covers_all_nine_models() -> None:
         assert not caps.has_boost
         assert caps.boost_slots == 0
         assert not caps.has_timer2_color
-        assert not caps.supports_manual_boost
 
     # Pro v1..v4
     pro_v1 = get_capabilities(ProductType.PRO_V1)
@@ -125,7 +123,6 @@ def test_capability_table_covers_all_nine_models() -> None:
     assert b_plus.has_rgbw
     assert not b_plus.has_boost
     assert b_plus.boost_slots == 0
-    assert not b_plus.supports_manual_boost
     assert b_plus.has_timer2
     assert b_plus.has_timer2_color
     assert b_plus.uppercase_power

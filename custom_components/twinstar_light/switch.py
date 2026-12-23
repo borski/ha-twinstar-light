@@ -1,4 +1,4 @@
-"""Switch platform for Twinstar LightControl manual Boost and timers."""
+"""Switch platform for Twinstar LightControl timers."""
 
 from __future__ import annotations
 
@@ -33,9 +33,6 @@ async def async_setup_entry(
     caps = coordinator.capabilities
     entities: list[SwitchEntity] = []
 
-    if caps.has_boost and caps.supports_manual_boost:
-        entities.append(TwinstarBoostSwitch(coordinator))
-
     if caps.has_timer1:
         entities.append(TwinstarTimerSwitch(coordinator, slot=1))
 
@@ -43,32 +40,6 @@ async def async_setup_entry(
         entities.append(TwinstarTimerSwitch(coordinator, slot=2))
 
     async_add_entities(entities)
-
-
-class TwinstarBoostSwitch(TwinstarEntity, SwitchEntity):
-    """Manual Boost switch (`BoostOn` / `BoostOff`) on Boost-capable models."""
-
-    _attr_translation_key = "boost"
-
-    def __init__(self, coordinator: TwinstarCoordinator) -> None:
-        """Initialize the manual Boost switch."""
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.formatted_mac}_boost"
-
-    @property
-    def is_on(self) -> bool | None:
-        """Return manual Boost status from controller readback."""
-        if self.coordinator.data is None:
-            return None
-        return self.coordinator.data.boost_manual_active
-
-    async def async_turn_on(self, **kwargs: Any) -> None:
-        """Enable manual Boost and update from readback."""
-        await self.coordinator.async_set_boost_manual(True)
-
-    async def async_turn_off(self, **kwargs: Any) -> None:
-        """Disable manual Boost and update from readback."""
-        await self.coordinator.async_set_boost_manual(False)
 
 
 class TwinstarTimerSwitch(TwinstarEntity, SwitchEntity):

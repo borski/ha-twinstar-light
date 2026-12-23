@@ -353,9 +353,7 @@ async def test_execute_commands_and_error_translation(
             assert coordinator.data.timer2_color is not None
             assert coordinator.data.timer2_color.enabled is False
 
-            # Boost manual & scheduled
-            await coordinator.async_set_boost_manual(True)
-            assert coordinator.data.boost_manual_active is True
+            # Boost schedules
             await coordinator.async_set_boost_schedule(1, time(12, 0), 30)
             assert coordinator.data.boost1 is not None
             assert coordinator.data.boost1.enabled is True
@@ -396,12 +394,12 @@ async def test_execute_commands_and_error_translation(
         with (
             patch.object(
                 coordinator.client,
-                "set_boost_manual",
+                "set_boost_schedule",
                 side_effect=UnsupportedCommandError("no boost"),
             ),
             pytest.raises(HomeAssistantError) as exc_unsup,
         ):
-            await coordinator.async_set_boost_manual(True)
+            await coordinator.async_set_boost_schedule(1, time(12, 0), 30)
         assert exc_unsup.value.translation_key == "unsupported_command"
 
         # Generic TwinstarError -> translated HomeAssistantError

@@ -15,7 +15,6 @@ from custom_components.twinstar_light.protocol import (
     ForbiddenCommandError,
     ProductType,
     UnsupportedCommandError,
-    build_boost_manual_command,
     build_boost_schedule_command,
     build_boost_schedule_off_command,
     build_brightness_command,
@@ -266,15 +265,6 @@ def test_boost_commands_per_dialect() -> None:
     pro_v3 = get_capabilities(ProductType.PRO_V3)
     std_v3 = get_capabilities(ProductType.STANDARD_V3)
     b_plus = get_capabilities(ProductType.PRO_B_PLUS)
-
-    assert build_boost_manual_command(True, pro_v3) == "BoostOn"
-    assert build_boost_manual_command(False, pro_v3) == "BoostOff"
-    assert build_boost_manual_command(True, pro_v1) == "BoostOn"
-
-    with pytest.raises(UnsupportedCommandError):
-        build_boost_manual_command(True, std_v3)
-    with pytest.raises(UnsupportedCommandError):
-        build_boost_manual_command(True, b_plus)
 
     # Scheduled boost slots
     assert build_boost_schedule_command(1, time(12, 30), 60, pro_v3) == "BoostTime:1230_60"

@@ -183,22 +183,9 @@ timer2state
 - **If `timer2color` never answers even with Timer 2 set**: Set `has_timer2_color=False` for `ProductType.PRO_V3` in `custom_components/twinstar_light/protocol/models.py`. (The client also caches unanswered queries automatically until firmware changes.)
 - **If writing Timer 1 does NOT clear Timer 2**: Set `timer1_clears_timer2=False` for `ProductType.PRO_V3` in `custom_components/twinstar_light/protocol/models.py`.
 
-### Step 11: Manual Boost (`BoostOn` / `BoostOff`) and auto-timeout check
+### Step 11: Manual Boost (removed)
 
-In the REPL, enter:
-
-```text
-ON
-BoostOn
-livestatus
-booststate
-```
-
-- [ ] Light visibly enters Boost mode.
-- [ ] Check `BREM` in `livestatus`. Wait 2 minutes and run `livestatus` again to see whether `BREM` counts down and whether Boost ends automatically.
-- [ ] Send `BoostOff`, then `livestatus`, and confirm Boost exits cleanly.
-- **If manual Boost expires on its own**: Set `manual_boost_auto_expires=True` for `ProductType.PRO_V3` in `custom_components/twinstar_light/protocol/models.py`.
-- **If manual Boost is rejected**: Set `supports_manual_boost=False` for the affected model in `custom_components/twinstar_light/protocol/models.py`.
+Manual Boost is not part of this integration. The official app never sends `BoostOn` or `BoostOff`, and on Pro v3 hardware `BoostOn` produced one blink with no change in output or in any status reply. See [PROTOCOL.md](PROTOCOL.md). Skip to Step 12.
 
 ### Step 12: Clock sync (`0xfef5`) and restore baseline state
 
@@ -242,7 +229,6 @@ Every open assumption from the build specification maps to a single place in the
 | Pro v3 low-brightness turn-on quirk | `True` (`A3`, `ON`, `A2` at brightness <= 2) | `low_brightness_turn_on_quirk` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |
 | `R/G/B/W` independent of `A` | `True` | `channels_independent_of_master` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) and `ha_rgbw_to_channels` / `channels_to_ha_rgbw` (`custom_components/twinstar_light/protocol/state.py`) |
 | Combined `A.._R.._G.._B.._W..` write | `True` on v2+, `False` on v1 | `combined_level_write` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |
-| Manual `BoostOn` auto-expires | `False` (relies on poll readback) | `manual_boost_auto_expires` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |
 | Writing Timer 1 clears Timer 2 | `True` on dual-timer models (auto-restores Timer 2) | `timer1_clears_timer2` in `MODEL_CAPABILITIES` (`custom_components/twinstar_light/protocol/models.py`) |
 | `0xfef5` notify subscription | Unused (does not subscribe) | `TwinstarClient` (`custom_components/twinstar_light/protocol/client.py`) |
 | Proxy poll duration | Under 10 s target (`query_wait_seconds=0.15`) | `query_wait_seconds` in `TwinstarClient` (`custom_components/twinstar_light/protocol/client.py`) or poll interval option |

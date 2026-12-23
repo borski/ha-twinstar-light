@@ -123,6 +123,7 @@ def fast_twinstar_client() -> Generator[None]:
     def _fast_init(self: TwinstarClient, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("query_wait_seconds", 0.0)
         kwargs.setdefault("retry_wait_seconds", 0.0)
+        kwargs.setdefault("power_settle_poll_seconds", 0.01)
         original_init(self, *args, **kwargs)
 
     with patch.object(TwinstarClient, "__init__", _fast_init):

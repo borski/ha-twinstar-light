@@ -493,12 +493,6 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
             ),
         )
 
-    async def async_set_boost_manual(self, on: bool) -> LightState:
-        """Toggle manual Boost and push readback state."""
-        return await self.async_execute_command(
-            lambda client: client.set_boost_manual(on)
-        )
-
     async def async_set_boost_schedule(
         self,
         slot: int,

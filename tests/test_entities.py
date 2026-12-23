@@ -63,7 +63,7 @@ from custom_components.twinstar_light.protocol import (
     device_brightness_to_ha,
 )
 from custom_components.twinstar_light.sensor import TwinstarLiveDurationSensor
-from custom_components.twinstar_light.switch import TwinstarBoostSwitch, TwinstarTimerSwitch
+from custom_components.twinstar_light.switch import TwinstarTimerSwitch
 from custom_components.twinstar_light.time import (
     TwinstarBoostStartTimeEntity,
     TwinstarTimerTimeEntity,
@@ -124,8 +124,6 @@ def _expected_suffixes_for_model(product_type: ProductType) -> set[str]:
         suffixes.update({"timer1", "timer1_on", "timer1_off", "timer1_sunrise", "timer1_sunset"})
     if caps.has_timer2:
         suffixes.update({"timer2", "timer2_on", "timer2_off", "timer2_sunrise", "timer2_sunset"})
-    if caps.has_boost and caps.supports_manual_boost:
-        suffixes.add("boost")
     if caps.has_boost and caps.boost_slots >= 1:
         suffixes.update({"boost1_start", "boost1_duration"})
     if caps.has_boost and caps.boost_slots >= 2:
@@ -198,6 +196,28 @@ async def test_entity_creation_for_all_nine_models(
     assert not fake.is_connected
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_light_turn_off_shows_off_despite_fade_out_lag(hass: HomeAssistant) -> None:
+    """The light keeps reporting ON while it fades out. The entity must still end up off."""
+    _entry, fake = await _setup_model(hass, ProductType.PRO_V3)
+    fake.power_off_lag_reads = 3
+    light_id = er.async_get(hass).async_get_entity_id(
+        LIGHT_DOMAIN, DOMAIN, f"{dr.format_mac(TEST_MAC)}_light"
+    )
+    assert light_id is not None
+
+    with patch_fake_devices(fake):
+        await hass.services.async_call(
+            LIGHT_DOMAIN, SERVICE_TURN_ON, {ATTR_ENTITY_ID: light_id}, blocking=True
+        )
+        assert hass.states.get(light_id).state == STATE_ON  # type: ignore[union-attr]
+
+        await hass.services.async_call(
+            LIGHT_DOMAIN, SERVICE_TURN_OFF, {ATTR_ENTITY_ID: light_id}, blocking=True
+        )
+        assert hass.states.get(light_id).state == STATE_OFF  # type: ignore[union-attr]
+        assert fake.written_commands.count("OFF") == 1
 
 
 async def test_light_standard_brightness_and_turn_off_never_sends_a0(
@@ -603,51 +623,28 @@ async def test_timer_ramp_from_disabled_uses_defaults(hass: HomeAssistant) -> No
     await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_boost_switch_start_times_and_durations(hass: HomeAssistant) -> None:
-    """Test manual Boost switch and Boost 1/2 start time and duration entities."""
+async def test_boost_start_times_and_durations(hass: HomeAssistant) -> None:
+    """Test Boost 1/2 start time and duration entities. There is no manual Boost switch."""
     entry, fake = await _setup_model(hass, ProductType.PRO_V3)
     mac = dr.format_mac(TEST_MAC)
     reg = er.async_get(hass)
 
-    boost_sw = reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_boost")
+    assert reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_boost") is None
     b1_start = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_boost1_start")
     b2_start = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_boost2_start")
     b1_dur = reg.async_get_entity_id(NUMBER_DOMAIN, DOMAIN, f"{mac}_boost1_duration")
     b2_dur = reg.async_get_entity_id(NUMBER_DOMAIN, DOMAIN, f"{mac}_boost2_duration")
     brem_sensor = reg.async_get_entity_id("sensor", DOMAIN, f"{mac}_boost_time_remaining")
-    assert boost_sw is not None
     assert b1_start is not None
     assert b2_start is not None
     assert b1_dur is not None
     assert b2_dur is not None
     assert brem_sensor is not None
 
-    assert hass.states.get(boost_sw).state == STATE_OFF  # type: ignore[union-attr]
     assert hass.states.get(b1_start).state == STATE_UNKNOWN  # type: ignore[union-attr]
     assert hass.states.get(b1_dur).state == STATE_UNKNOWN  # type: ignore[union-attr]
 
     with patch_fake_devices(fake):
-        # Manual Boost ON/OFF
-        await hass.services.async_call(
-            SWITCH_DOMAIN,
-            SERVICE_TURN_ON,
-            {ATTR_ENTITY_ID: boost_sw},
-            blocking=True,
-        )
-        assert "BoostOn" in fake.written_commands
-        assert hass.states.get(boost_sw).state == STATE_ON  # type: ignore[union-attr]
-        assert hass.states.get(brem_sensor).state == "60"  # type: ignore[union-attr]
-
-        await hass.services.async_call(
-            SWITCH_DOMAIN,
-            SERVICE_TURN_OFF,
-            {ATTR_ENTITY_ID: boost_sw},
-            blocking=True,
-        )
-        assert "BoostOff" in fake.written_commands
-        assert hass.states.get(boost_sw).state == STATE_OFF  # type: ignore[union-attr]
-        assert hass.states.get(brem_sensor).state == "0"  # type: ignore[union-attr]
-
         # Boost 1 start from NONE -> uses default 30 min duration
         await hass.services.async_call(
             TIME_DOMAIN,
@@ -842,9 +839,6 @@ async def test_entity_properties_handle_none_coordinator_data(
 
     boost_num = TwinstarBoostDurationNumber(coordinator, slot=1)
     assert boost_num.native_value is None
-
-    boost_sw = TwinstarBoostSwitch(coordinator)
-    assert boost_sw.is_on is None
 
     timer_sw = TwinstarTimerSwitch(coordinator, slot=1)
     assert timer_sw.is_on is None

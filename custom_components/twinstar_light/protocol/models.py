@@ -74,11 +74,9 @@ class ModelCapabilities:
     combined_level_write: bool
     low_brightness_turn_on_quirk: bool
     command_terminator: bytes = b""
-    supports_manual_boost: bool = False
     boost_off_uses_zero_time: bool = False
     channels_independent_of_master: bool = True
     timer1_clears_timer2: bool = False
-    manual_boost_auto_expires: bool = False
 
 
 MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
@@ -99,10 +97,8 @@ MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
         combined_level_write=False,
         low_brightness_turn_on_quirk=False,
         command_terminator=b"",
-        supports_manual_boost=False,
         channels_independent_of_master=True,
         timer1_clears_timer2=False,
-        manual_boost_auto_expires=False,
     ),
     ProductType.STANDARD_V2: ModelCapabilities(
         product_type=ProductType.STANDARD_V2,
@@ -121,10 +117,8 @@ MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
         combined_level_write=True,
         low_brightness_turn_on_quirk=False,
         command_terminator=b"",
-        supports_manual_boost=False,
         channels_independent_of_master=True,
         timer1_clears_timer2=True,
-        manual_boost_auto_expires=False,
     ),
     ProductType.STANDARD_V3: ModelCapabilities(
         product_type=ProductType.STANDARD_V3,
@@ -143,10 +137,8 @@ MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
         combined_level_write=True,
         low_brightness_turn_on_quirk=False,
         command_terminator=b"",
-        supports_manual_boost=False,
         channels_independent_of_master=True,
         timer1_clears_timer2=True,
-        manual_boost_auto_expires=False,
     ),
     ProductType.STANDARD_V4: ModelCapabilities(
         product_type=ProductType.STANDARD_V4,
@@ -165,10 +157,8 @@ MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
         combined_level_write=True,
         low_brightness_turn_on_quirk=False,
         command_terminator=b"",
-        supports_manual_boost=False,
         channels_independent_of_master=True,
         timer1_clears_timer2=True,
-        manual_boost_auto_expires=False,
     ),
     ProductType.PRO_V1: ModelCapabilities(
         product_type=ProductType.PRO_V1,
@@ -187,11 +177,9 @@ MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
         combined_level_write=False,
         low_brightness_turn_on_quirk=False,
         command_terminator=b"",
-        supports_manual_boost=True,
         boost_off_uses_zero_time=True,
         channels_independent_of_master=True,
         timer1_clears_timer2=False,
-        manual_boost_auto_expires=False,
     ),
     ProductType.PRO_V2: ModelCapabilities(
         product_type=ProductType.PRO_V2,
@@ -210,11 +198,9 @@ MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
         combined_level_write=True,
         low_brightness_turn_on_quirk=False,
         command_terminator=b"",
-        supports_manual_boost=True,
         boost_off_uses_zero_time=False,
         channels_independent_of_master=True,
         timer1_clears_timer2=True,
-        manual_boost_auto_expires=False,
     ),
     ProductType.PRO_V3: ModelCapabilities(
         product_type=ProductType.PRO_V3,
@@ -233,11 +219,9 @@ MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
         combined_level_write=True,
         low_brightness_turn_on_quirk=True,
         command_terminator=b"",
-        supports_manual_boost=True,
         boost_off_uses_zero_time=False,
         channels_independent_of_master=True,
         timer1_clears_timer2=True,
-        manual_boost_auto_expires=False,
     ),
     ProductType.PRO_V4: ModelCapabilities(
         product_type=ProductType.PRO_V4,
@@ -256,11 +240,9 @@ MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
         combined_level_write=True,
         low_brightness_turn_on_quirk=False,
         command_terminator=b"",
-        supports_manual_boost=True,
         boost_off_uses_zero_time=False,
         channels_independent_of_master=True,
         timer1_clears_timer2=True,
-        manual_boost_auto_expires=False,
     ),
     ProductType.PRO_B_PLUS: ModelCapabilities(
         product_type=ProductType.PRO_B_PLUS,
@@ -279,10 +261,8 @@ MODEL_CAPABILITIES: dict[ProductType, ModelCapabilities] = {
         combined_level_write=True,
         low_brightness_turn_on_quirk=False,
         command_terminator=b"",
-        supports_manual_boost=False,
         channels_independent_of_master=True,
         timer1_clears_timer2=True,
-        manual_boost_auto_expires=False,
     ),
 }
 

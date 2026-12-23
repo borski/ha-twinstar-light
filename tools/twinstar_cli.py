@@ -328,8 +328,8 @@ def format_state(state: LightState, caps: ModelCapabilities) -> str:
         lines.append(f"Boost 1:        {_format_boost(state.boost1)}")
     if caps.boost_slots >= 2 or state.boost2 is not None:
         lines.append(f"Boost 2:        {_format_boost(state.boost2)}")
-    if state.boost_manual_active is not None:
-        lines.append(f"Manual Boost:   {'ACTIVE' if state.boost_manual_active else 'INACTIVE'}")
+    if state.boost_active is not None:
+        lines.append(f"Boost active:   {'YES' if state.boost_active else 'NO'}")
 
     if state.schedule_enabled is None:
         sch_text = "n/a"

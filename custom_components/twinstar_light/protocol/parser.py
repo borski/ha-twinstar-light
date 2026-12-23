@@ -192,15 +192,16 @@ def _parse_timer_body(body: str, *, allow_v2_suffix: bool) -> TimerSchedule:
         sunrise = _parse_int(parts[2], field_name="sunrise_minutes", minimum=0, maximum=60)
         sunset = _parse_int(parts[3], field_name="sunset_minutes", minimum=0, maximum=60)
         brightness = _parse_int(parts[4], field_name="brightness", minimum=0, maximum=100)
-        flag = parts[5].upper()
-        if flag == "ON":
-            enabled = True
-        elif flag == "OFF":
-            enabled = False
-        else:
-            raise MalformedReplyError(f"Invalid timer enabled flag: {parts[5]!r}")
+        # The trailing ON/OFF field is NOT an enabled flag. Hardware (Pro v3,
+        # firmware 3.0.0_c2) answered `T1:2051_2053_1_1_100_OFF` for a timer that
+        # then fired on schedule, and the official app's timer screen ignores the
+        # field. A reply that carries a schedule is an enabled timer. A disabled
+        # timer answers `T1:NONE` / `T2:NONE`. The field's meaning is unknown, so
+        # it is validated for shape and otherwise ignored.
+        if parts[5].upper() not in ("ON", "OFF"):
+            raise MalformedReplyError(f"Invalid timer trailing field: {parts[5]!r}")
         return TimerSchedule(
-            enabled=enabled,
+            enabled=True,
             on_time=on_time,
             off_time=off_time,
             sunrise_minutes=sunrise,

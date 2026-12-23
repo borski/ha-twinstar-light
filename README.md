@@ -57,7 +57,7 @@ Controller capabilities are driven by a per-model capability table. Hardware ver
 | Standard v4 | Yes | No | No | Timer 1 and Timer 2 | 60 days (future) | Implemented from the official app, untested, reports welcome |
 | Pro v1 | Yes | Yes | 1 slot | Timer 1 | 25 days (future) | Implemented from the official app, untested, reports welcome |
 | Pro v2 | Yes | Yes | 2 slots | Timer 1 and Timer 2 (+ color) | 60 days (future) | Implemented from the official app, untested, reports welcome |
-| **Pro v3** | Yes | Yes | 2 slots | Timer 1 and Timer 2 (+ color) | 60 days (future) | **Tested on hardware (read-only queries verified, write commands pending acceptance)** |
+| **Pro v3** | Yes | Yes | 2 slots | Timer 1 and Timer 2 (+ color) | 60 days (future) | **Tested on hardware (900SA V, firmware `3.0.0_c2`): power, brightness, RGBW channels, and Timer 1 verified. Timer 2 and scheduled Boost untested** |
 | Pro v4 | Yes | Yes | 2 slots | Timer 1 and Timer 2 (+ color) | 60 days (future) | Implemented from the official app, untested, reports welcome |
 | Pro B+ | Yes | Yes | No | Timer 1 and Timer 2 (+ color) | 60 days (future) | Implemented from the official app, untested, reports welcome |
 
@@ -84,7 +84,6 @@ Entities are created strictly according to your controller's capabilities. Entit
 |---|---|---|---|
 | `light` | Main light | All | Standard models expose brightness. Pro models expose RGBW (white controls the plant-grow channel). State is always confirmed by readback. |
 | `number` | Red, Green, Blue, Plant channel (0 to 100%) | Pro models | Exact percentage control for each channel, synced with the light entity. |
-| `switch` | Boost | Pro v1 to v4 | Manual Boost on/off toggle. |
 | `switch` | Timer 1, Timer 2 | Per capability table | Enabling re-sends the stored schedule. Disabling turns the timer off. Updating Timer 1 automatically checks and restores Timer 2 if the firmware clears it. |
 | `time` | Timer 1 on/off, Timer 2 on/off | Per capability table | Start and end times for each timer. |
 | `number` | Timer 1 and Timer 2 sunrise/sunset (0 to 60 min) | Per capability table | Ramp durations in minutes. |

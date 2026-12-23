@@ -49,9 +49,6 @@
       }
     },
     "switch": {
-      "boost": {
-        "default": "mdi:flash"
-      },
       "timer1": {
         "default": "mdi:calendar-clock"
       },

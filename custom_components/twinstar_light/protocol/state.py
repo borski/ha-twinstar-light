@@ -143,7 +143,7 @@ class LightState:
     timer2_color: Timer2Color | None = None
     boost1: BoostSchedule | None = None
     boost2: BoostSchedule | None = None
-    boost_manual_active: bool | None = None
+    boost_active: bool | None = None
     schedule_enabled: bool | None = None
     schedule_day: ScheduleDay | None = None
     schedule_list: ScheduleList | None = None

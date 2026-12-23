@@ -197,6 +197,21 @@ def test_parse_color_values_and_errors() -> None:
             parse_color_values(bad)
 
 
+def test_parse_timer_state_hardware_reply_with_trailing_off_is_enabled() -> None:
+    """Byte-for-byte Pro v3 (3.0.0_c2) reply for a timer that then fired on schedule."""
+    assert parse_timer1_state("T1:2051_2053_1_1_100_OFF") == TimerSchedule(
+        enabled=True,
+        on_time=time(20, 51),
+        off_time=time(20, 53),
+        sunrise_minutes=1,
+        sunset_minutes=1,
+        brightness=100,
+    )
+    assert parse_timer1_state("T1:NONE") == TimerSchedule(enabled=False)
+    with pytest.raises(MalformedReplyError):
+        parse_timer1_state("T1:2051_2053_1_1_100_MAYBE")
+
+
 def test_parse_timer_states_v1_and_v2_and_errors() -> None:
     # v2+ Timer 1 enabled and disabled
     assert parse_timer1_state("T1:0800_1800_30_15_80_ON") == TimerSchedule(
@@ -207,8 +222,10 @@ def test_parse_timer_states_v1_and_v2_and_errors() -> None:
         sunset_minutes=15,
         brightness=80,
     )
+    # The trailing field is not an enabled flag: hardware answered `_OFF` for a
+    # timer that then fired. Any reply carrying a schedule is an enabled timer.
     assert parse_timer1_state("T1:0800_1800_30_15_80_OFF") == TimerSchedule(
-        enabled=False,
+        enabled=True,
         on_time=time(8, 0),
         off_time=time(18, 0),
         sunrise_minutes=30,

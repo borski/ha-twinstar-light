@@ -166,12 +166,12 @@ async def test_timer1_wipes_timer2_and_timer2_color() -> None:
     async with dev:
         await dev.write_gatt_char(WRITE_CHAR_UUID, b"TOn2:1000_1800_15_20", response=True)
         await dev.write_gatt_char(WRITE_CHAR_UUID, b"T2C:ON:080:070:060:090", response=True)
-        assert await _query(dev, "timer2state") == b"T2:1000_1800_15_20_100_ON"
+        assert await _query(dev, "timer2state") == b"T2:1000_1800_15_20_100_OFF"
         assert await _query(dev, "timer2color") == b"T2C:ON:080:070:060:090"
 
         # Writing Timer 1 must wipe Timer 2 and Timer 2 color!
         await dev.write_gatt_char(WRITE_CHAR_UUID, b"TOn:0800_1600_10_10", response=True)
-        assert await _query(dev, "timerstate") == b"T1:0800_1600_10_10_100_ON"
+        assert await _query(dev, "timerstate") == b"T1:0800_1600_10_10_100_OFF"
         assert await _query(dev, "timer2state") == b"T2:NONE"
         # Because timer2 is disabled again and timer2color is in unanswered_queries,
         # timer2color goes back to no reply (leaves T2:NONE in 0xfef4).
@@ -194,7 +194,7 @@ async def test_dialect_commands_v3_vs_v1() -> None:
         assert await _query(v3, "brightlevel") == b"55"
         assert await _query(v3, "colorvalues") == b"CL:80,60,40,90"
 
-        # Boost manual and scheduled slots on v3.
+        # Scheduled Boost slots on v3.
         await v3.write_gatt_char(WRITE_CHAR_UUID, b"BoostTime:1300_45", response=True)
         await v3.write_gatt_char(WRITE_CHAR_UUID, b"BoostTime2:1700_30", response=True)
         assert await _query(v3, "booststate") == b"B1:1300_45_YES"
@@ -295,14 +295,12 @@ async def test_additional_fake_device_features() -> None:
         await dev.write_gatt_char("0xdead", b"brightlevel", response=True)
         assert bytes(await dev.read_gatt_char("fef4")) == b"brightlevel:100"
 
-        # USER rename and manual boost update livestatus.
+        # USER rename. BoostOn / BoostOff are accepted and change nothing, as on hardware.
         await dev.write_gatt_char(WRITE_CHAR_UUID, b"USER:MyTank", response=True)
         assert await _query(dev, "username") == b"USER:MyTank"
         await dev.write_gatt_char(WRITE_CHAR_UUID, b"BoostOn", response=True)
-        assert dev.boost_manual_active is True
-        assert b"BREM=60" in await _query(dev, "livestatus")
+        assert b"BREM=0" in await _query(dev, "livestatus")
         await dev.write_gatt_char(WRITE_CHAR_UUID, b"BoostOff", response=True)
-        assert dev.boost_manual_active is False
         assert b"BREM=0" in await _query(dev, "livestatus")
 
         # Reply override lets tests inject corrupt replies.

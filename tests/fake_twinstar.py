@@ -526,7 +526,7 @@ class FakeTwinstarDevice:
         timer1_clears_timer2: bool = True,
         toff_clears_timer2: bool = False,
         set_command_ack_reply: bytes | None = None,
-        supports_manual_boost: bool | None = None,
+        power_off_lag_reads: int = 0,
     ) -> None:
         profile_key = str(profile).strip().lower()
         if profile_key not in FAKE_PROFILES:
@@ -550,9 +550,10 @@ class FakeTwinstarDevice:
         self.timer1_clears_timer2: bool = timer1_clears_timer2
         self.toff_clears_timer2: bool = toff_clears_timer2
         self.set_command_ack_reply: bytes | None = set_command_ack_reply
-        self.supports_manual_boost: bool = (
-            self.profile.has_boost if supports_manual_boost is None else supports_manual_boost
-        )
+        # Hardware keeps reporting ON while it fades out after `OFF`. This many
+        # `powerstatus` / `livestatus` reads after an OFF still report ON.
+        self.power_off_lag_reads: int = power_off_lag_reads
+        self._power_off_lag_remaining: int = 0
         self.unanswered_queries: set[str] = (
             set(self.profile.default_unanswered_queries)
             if unanswered_queries is None
@@ -577,7 +578,6 @@ class FakeTwinstarDevice:
         self.timer2_color: FakeTimer2ColorState = FakeTimer2ColorState()
         self.boost1: FakeBoostSlotState = FakeBoostSlotState()
         self.boost2: FakeBoostSlotState = FakeBoostSlotState()
-        self.boost_manual_active: bool = False
         self.schedule_enabled: bool = False
         self.schedule_day: str = "NONE"
         self.schedule_list: str = "NONE"
@@ -892,7 +892,7 @@ class FakeTwinstarDevice:
             text = "USER:NONE" if self.username is None else f"USER:{self.username}"
             self._queue_reply(cmd, text.encode("ascii"))
         elif cmd == "powerstatus":
-            self._queue_reply(cmd, b"ON" if self.power else b"OFF")
+            self._queue_reply(cmd, b"ON" if self._reported_power() else b"OFF")
         elif cmd == "brightlevel":
             text = (
                 f"brightlevel:{self.brightness}"
@@ -933,7 +933,7 @@ class FakeTwinstarDevice:
             if not self.profile.supports_livestatus:
                 self._queue_reply(cmd, None)
             else:
-                pwr = "ON" if self.power else "OFF"
+                pwr = "ON" if self._reported_power() else "OFF"
                 text = (
                     f"LIVE:PWR={pwr},BRI={self.brightness},PREV={self.live_prev},"
                     f"RAMP={self.live_ramp},LREM={self.lighting_remaining_minutes},"
@@ -942,6 +942,13 @@ class FakeTwinstarDevice:
                 )
                 self._queue_reply(cmd, text.encode("ascii"))
         return True
+
+    def _reported_power(self) -> bool:
+        """Power as the controller reports it, including the fade-out lag after OFF."""
+        if not self.power and self._power_off_lag_remaining > 0:
+            self._power_off_lag_remaining -= 1
+            return True
+        return self.power
 
     def _format_timer_reply(self, *, slot: int) -> bytes:
         timer = self.timer1 if slot == 1 else self.timer2
@@ -958,7 +965,8 @@ class FakeTwinstarDevice:
             return f"{prefix}:NONE".encode("ascii")
         return (
             f"{prefix}:{timer.on_hhmm}_{timer.off_hhmm}_"
-            f"{timer.sunrise}_{timer.sunset}_{timer.brightness}_ON"
+            # Hardware answers a trailing `OFF` for an armed timer (Pro v3, 3.0.0_c2).
+            f"{timer.sunrise}_{timer.sunset}_{timer.brightness}_OFF"
         ).encode("ascii")
 
     def _format_boost_reply(self, *, slot: int) -> bytes:
@@ -979,7 +987,12 @@ class FakeTwinstarDevice:
             is_upper = cmd.isupper()
             if self.strict_dialect and is_upper != expected_upper:
                 return
-            self.power = cmd.upper() == "ON"
+            turning_on = cmd.upper() == "ON"
+            if self.power and not turning_on:
+                self._power_off_lag_remaining = self.power_off_lag_reads
+            elif turning_on:
+                self._power_off_lag_remaining = 0
+            self.power = turning_on
             return
 
         # Clock write via 0xdead on v1 (14-digit yyyyMMddHHmmss)
@@ -1056,16 +1069,10 @@ class FakeTwinstarDevice:
                     self.timer2_color = FakeTimer2ColorState(enabled=True, r=r, g=g, b=b, w=w)
             return
 
-        # Manual boost
-        if cmd == "BoostOn":
-            if self.profile.has_boost and self.supports_manual_boost:
-                self.boost_manual_active = True
-                self.boost_remaining_minutes = max(self.boost_remaining_minutes, 60)
-            return
-        if cmd == "BoostOff":
-            if self.profile.has_boost and self.supports_manual_boost:
-                self.boost_manual_active = False
-                self.boost_remaining_minutes = 0
+        # `BoostOn` / `BoostOff`: the official app never sends these. Pro v3
+        # hardware accepts them, blinks once, and changes nothing in any status
+        # reply, so the fake accepts them as no-ops.
+        if cmd in ("BoostOn", "BoostOff"):
             return
 
         # Scheduled boost disable (v2+)

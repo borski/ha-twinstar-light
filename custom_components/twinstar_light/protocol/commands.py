@@ -257,15 +257,6 @@ def build_timer2_color_off_command(caps: ModelCapabilities) -> str:
     return "T2C:OFF"
 
 
-def build_boost_manual_command(on: bool, caps: ModelCapabilities) -> str:
-    """Build the manual Boost on/off command (`BoostOn` / `BoostOff`)."""
-    if not caps.has_boost or not caps.supports_manual_boost:
-        raise UnsupportedCommandError(
-            f"{caps.model_name} does not support manual Boost"
-        )
-    return "BoostOn" if on else "BoostOff"
-
-
 def build_boost_schedule_command(
     slot: int,
     start_time: time,

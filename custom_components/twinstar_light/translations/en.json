@@ -162,6 +162,15 @@
     },
     "command_failed": {
       "message": "Failed to send command to the Twinstar controller: {error}"
+    },
+    "timer2_color_requires_timer2": {
+      "message": "Timer 2 custom color options can only be used with timer slot 2."
+    },
+    "boost_schedule_missing_fields": {
+      "message": "Start time and duration (1 to 1440 minutes) are required when enabling a Boost schedule."
+    },
+    "invalid_raw_command": {
+      "message": "Invalid raw command: {error}"
     }
   },
   "services": {

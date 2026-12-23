@@ -1,0 +1,133 @@
+set_timer:
+  target:
+    entity:
+      integration: twinstar_light
+      domain: light
+  fields:
+    timer:
+      required: true
+      default: 1
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 2
+          mode: box
+    on_time:
+      required: true
+      example: "09:00:00"
+      selector:
+        time:
+    off_time:
+      required: true
+      example: "17:00:00"
+      selector:
+        time:
+    sunrise_minutes:
+      required: false
+      default: 0
+      example: 30
+      selector:
+        number:
+          min: 0
+          max: 60
+          unit_of_measurement: min
+          mode: box
+    sunset_minutes:
+      required: false
+      default: 0
+      example: 30
+      selector:
+        number:
+          min: 0
+          max: 60
+          unit_of_measurement: min
+          mode: box
+    color_red:
+      required: false
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+          mode: slider
+    color_green:
+      required: false
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+          mode: slider
+    color_blue:
+      required: false
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+          mode: slider
+    color_white:
+      required: false
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+          mode: slider
+    disable_timer2_color:
+      required: false
+      default: false
+      selector:
+        boolean:
+
+set_boost_schedule:
+  target:
+    entity:
+      integration: twinstar_light
+      domain: light
+  fields:
+    slot:
+      required: true
+      default: 1
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 2
+          mode: box
+    enabled:
+      required: false
+      default: true
+      selector:
+        boolean:
+    start_time:
+      required: false
+      example: "12:00:00"
+      selector:
+        time:
+    duration_minutes:
+      required: false
+      example: 30
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+          mode: box
+
+send_raw_command:
+  target:
+    entity:
+      integration: twinstar_light
+      domain: light
+  fields:
+    command:
+      required: true
+      example: "version"
+      selector:
+        text:

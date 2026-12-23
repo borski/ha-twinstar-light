@@ -57,7 +57,7 @@ Controller capabilities are driven by a per-model capability table. Hardware ver
 | Standard v4 | Yes | No | No | Timer 1 and Timer 2 | 60 days (future) | Implemented from the official app, untested, reports welcome |
 | Pro v1 | Yes | Yes | 1 slot | Timer 1 | 25 days (future) | Implemented from the official app, untested, reports welcome |
 | Pro v2 | Yes | Yes | 2 slots | Timer 1 and Timer 2 (+ color) | 60 days (future) | Implemented from the official app, untested, reports welcome |
-| **Pro v3** | Yes | Yes | 2 slots | Timer 1 and Timer 2 (+ color) | 60 days (future) | **Tested on hardware (900SA V, firmware `3.0.0_c2`): power, brightness, RGBW channels, and Timer 1 verified. Timer 2 and scheduled Boost untested** |
+| **Pro v3** | Yes | Yes | 2 slots | Timer 1 and Timer 2 (+ color) | 60 days (future) | **Tested on hardware (900SA V, firmware `3.0.0_c2` and `3.1.1_c2`): power, brightness, RGBW channels, and Timer 1 verified. Timer 2 and scheduled Boost untested** |
 | Pro v4 | Yes | Yes | 2 slots | Timer 1 and Timer 2 (+ color) | 60 days (future) | Implemented from the official app, untested, reports welcome |
 | Pro B+ | Yes | Yes | No | Timer 1 and Timer 2 (+ color) | 60 days (future) | Implemented from the official app, untested, reports welcome |
 
@@ -117,6 +117,7 @@ The following app features are intentionally not included in v1:
 - **"The light is busy" or setup cannot connect**: Force-close the official Twinstar LightControl app on every phone or tablet nearby, wait 5 seconds, and retry. Remember that the dimmer stops advertising whenever another client is connected.
 - **Light is not discovered**: Verify the light is powered on, within Bluetooth range of Home Assistant or an active ESPHome Bluetooth proxy, and not connected to a phone. Twinstar controllers do not advertise service UUIDs or manufacturer data, so discovery relies on the advertised name matching `Twinstar*`, `TWINSTAR*`, or `LightControl*`.
 - **Missing channels or wrong features**: Open the integration's **Configure** options and pick the correct **Model override**. Please also open a Model report issue so auto-detection can be improved.
+- **A timer runs brighter or dimmer than expected**: A timer keeps the brightness the light had when the timer was written (verified on Pro v3, firmware `3.1.1_c2`). Changing brightness later does not change it. Set the brightness you want, then turn the timer switch off and on, or edit one of its times or ramps while it is on.
 - **Timers run at the wrong time after a power outage**: Some models lose their internal clock when power is cut. Press the **Sync clock** button or wait for the next scheduled poll, which corrects any clock drift over 60 seconds.
 - **Collecting logs for bug reports**: Add the following to `configuration.yaml`, restart or reload logger settings, reproduce the issue, and download diagnostics from the device page (MAC addresses are redacted automatically):
 

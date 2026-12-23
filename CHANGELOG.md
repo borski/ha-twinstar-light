@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Turning the light on without a brightness now reads the brightness back. After a timer's sunset the light reports brightness 0 while off, so the light entity showed 0% until the next poll even though the light had come back at its remembered level.
+
+### Tested
+- Write test on firmware `3.1.1_c2` (900SA V) through Home Assistant: power, brightness, Timer 1 with ramps, arming a drafted schedule from the timer switch, and disarming. A timer runs at the brightness the light had when the timer was written. See `docs/PROTOCOL.md`.
+
 ## [0.1.1] (2026-12-22)
 
 ### Fixed

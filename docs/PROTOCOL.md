@@ -211,15 +211,30 @@ The `livestatus` keys below are matched by name to the app's snapshot fields. En
 - `RAMP`: `IDLE:0:0` when no ramp is running, otherwise `SUNRISE:<seconds left>:<current brightness>` or `SUNSET:<seconds left>:<current brightness>` (HARDWARE)
 - `PREV`: Not decoded. It read `OFF:0` through every test
 
+## Hardware Results (900SA V, Firmware `3.1.1_c2`, 2026-12-22)
+
+Run through Home Assistant and an ESPHome Bluetooth proxy, reading `livestatus`, `timerstate`, `brightlevel`, `powerstatus`, and `colorvalues` back after every step. Nobody was watching the light, so these are the controller's own reports. Flicker and noise were not checked.
+
+- Queries: same GATT layout and replies as `3.0.0_c2`. `timer2color` now answers `T2C:OFF:100:000:000:100` while Timer 2 is off.
+- Power and brightness: on at 30% read back `ON` and `brightlevel` 30. Off read back `OFF`.
+- **A timer runs at the brightness the light had when the timer was written.** With `brightlevel` 30, `TOn:2341_2344_1_1` read back as `T1:2341_2344_1_1_30_OFF`. The sunrise climbed linearly from 2 to 30 over 60 seconds, held at 30, and the sunset fell from 30 to 0 over 60 seconds, ending at the off time.
+- Changing brightness afterwards (`A10`) does not change a stored timer. The fifth field stayed 30.
+- Rewriting the timer stores the current level. After `A10`, a new `TOn:` read back with fifth field 10.
+- The trailing field in `timerstate` reads `ON` while the timer window is running and `OFF` before and after it. It is still not an enabled flag.
+- After a timer's sunset finishes, `brightlevel` and `livestatus` `BRI` read 0 while the light is off. The level is not lost. A plain `ON` came back at 30, and a `TOn:` written in that state stored 10, the last level set, not 0.
+- `LREM` counts whole minutes left in the window (3, 2, 1, 0).
+- `TOff` cleared the timer (`T1:NONE`).
+- `WAVG`, `MAVG`, and `MUSE` moved from 0 to 18, 18, and 6 after about 11 minutes of light at 2 to 30%. Meaning still unknown.
+
 ## Open Questions Pending Hardware Verification
 
 Power, brightness, channel, and Timer 1 writes are verified on Pro v3 (see Write Command Results). Still open (see [hardware-acceptance.md](hardware-acceptance.md)):
 
 1. Whether a combined write that includes `A` (`A.._R.._G.._B.._W..`) works.
 2. Whether the Pro v3 low-brightness turn-on sequence (`A3`, `ON`, `A2`) is needed, or only harmless, on firmware `3.0.0_c2`.
-3. Whether `timer2color` starts answering once Timer 2 is configured.
+3. Whether `timer2color` starts answering once Timer 2 is configured on firmware `3.0.0_c2`. On `3.1.1_c2` it answers even with Timer 2 off.
 4. Whether writing Timer 1 clears Timer 2 on firmware `3.0.0_c2`.
-5. What the trailing `ON`/`OFF` field in `timerstate` and `timer2state` replies means.
+5. The trailing `ON`/`OFF` field in `timerstate` reads `ON` while the window is running on `3.1.1_c2`. Unconfirmed for `timer2state` and for other firmware.
 6. Whether scheduled Boost works and how `BREM` and the `booststate` flag behave during a Boost window.
 7. What `PREV` in `livestatus` means.
 8. Whether `0xfef5` accepts a clock write as the app does, and whether it sends any useful notifications.

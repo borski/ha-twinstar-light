@@ -851,8 +851,11 @@ class TwinstarClient:
                     await asyncio.sleep(self._query_wait_seconds)
 
                 power = await self._read_settled_power_locked(client, on)
+                # Always read brightness after ON. While the light is off after a
+                # timer sunset it reports `brightlevel` 0, then comes back at its
+                # remembered level, so the last polled value can be wrong.
                 read_brightness: int | None = None
-                if on and brightness is not None:
+                if on:
                     read_brightness = parse_brightness(
                         await self._query_locked(client, QUERY_BRIGHTNESS)
                     )

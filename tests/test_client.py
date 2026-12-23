@@ -405,6 +405,23 @@ async def test_lock_ordering_under_concurrent_commands() -> None:
 
 
 @pytest.mark.asyncio
+async def test_set_power_on_without_brightness_reads_brightness_back() -> None:
+    """A plain ON reports the level the light came back at, not a stale polled value."""
+    fake = FakeTwinstarDevice("pro_v3")
+    fake.brightness = 30
+    client = _make_client(fake, ProductType.PRO_V3)
+
+    state = await client.set_power(True)
+    assert state.power is True
+    assert state.brightness == 30
+    assert fake.written_commands.count("brightlevel") == 1
+
+    off_state = await client.set_power(False)
+    assert off_state.brightness is None
+    await client.disconnect()
+
+
+@pytest.mark.asyncio
 async def test_set_power_off_waits_out_fade_before_reporting() -> None:
     """Hardware keeps reporting ON while it fades out after OFF (up to ~2.7 s from 100%)."""
     fake = FakeTwinstarDevice("pro_v3", power_off_lag_reads=4)

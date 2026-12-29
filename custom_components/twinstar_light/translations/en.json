@@ -119,6 +119,12 @@
       },
       "timer2": {
         "name": "Timer 2"
+      },
+      "boost1": {
+        "name": "Boost 1"
+      },
+      "boost2": {
+        "name": "Boost 2"
       }
     },
     "time": {
@@ -163,6 +169,9 @@
     },
     "invalid_raw_command": {
       "message": "Invalid raw command: {error}"
+    },
+    "state_unknown": {
+      "message": "The current {setting} is not known yet because the Twinstar controller did not report it. Try again once the controller responds."
     }
   },
   "services": {
@@ -236,7 +245,7 @@
     },
     "send_raw_command": {
       "name": "Send raw command",
-      "description": "Send a raw ASCII command to the Twinstar controller and return the reply. Refuses OTA and factory reset commands.",
+      "description": "Administrator-only diagnostic action that sends a raw ASCII command to the Twinstar controller and returns the reply. Refuses OTA and factory reset commands.",
       "fields": {
         "command": {
           "name": "Command",

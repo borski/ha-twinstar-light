@@ -41,6 +41,7 @@ from .protocol import (
     ForbiddenCommandError,
     LightState,
     ModelCapabilities,
+    NoReplyError,
     ProductType,
     Timer2Color,
     TimerSchedule,
@@ -60,6 +61,8 @@ _T = TypeVar("_T")
 TIMER_DRAFT_STORAGE_VERSION = 1
 
 type TimerSlot = Literal[1, 2]
+type BoostSlot = Literal[1, 2]
+type ChannelName = Literal["red", "green", "blue", "white"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +75,14 @@ class TimerSettings:
     sunset_minutes: int
 
 
+@dataclass(frozen=True, slots=True)
+class BoostSettings:
+    """The two user-editable values of a Boost 1 or Boost 2 schedule."""
+
+    start_time: time
+    duration_minutes: int
+
+
 DEFAULT_TIMER_SETTINGS = TimerSettings(
     on_time=time(9, 0),
     off_time=time(17, 0),
@@ -79,9 +90,14 @@ DEFAULT_TIMER_SETTINGS = TimerSettings(
     sunset_minutes=30,
 )
 
+DEFAULT_BOOST_SETTINGS = BoostSettings(
+    start_time=time(12, 0),
+    duration_minutes=30,
+)
+
 
 def timer_draft_storage_key(entry_id: str) -> str:
-    """Return the storage key holding the drafted timer schedules of one config entry."""
+    """Return the storage key holding the drafted schedules of one config entry."""
     return f"{DOMAIN}.timer_drafts.{entry_id}"
 
 
@@ -95,7 +111,7 @@ def _timer_settings_to_dict(settings: TimerSettings) -> dict[str, Any]:
 
 
 def _timer_settings_from_dict(raw: object) -> TimerSettings | None:
-    """Parse one stored draft, returning None for anything malformed."""
+    """Parse one stored timer draft, returning None for anything malformed."""
     if not isinstance(raw, dict):
         return None
     try:
@@ -116,6 +132,30 @@ def _timer_settings_from_dict(raw: object) -> TimerSettings | None:
     )
 
 
+def _boost_settings_to_dict(settings: BoostSettings) -> dict[str, Any]:
+    return {
+        "start_time": settings.start_time.strftime("%H:%M"),
+        "duration_minutes": settings.duration_minutes,
+    }
+
+
+def _boost_settings_from_dict(raw: object) -> BoostSettings | None:
+    """Parse one stored Boost draft, returning None for anything malformed."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        start_time = time.fromisoformat(raw["start_time"])
+        duration = raw["duration_minutes"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if isinstance(duration, bool) or not isinstance(duration, int) or not 1 <= duration <= 1440:
+        return None
+    return BoostSettings(
+        start_time=time(start_time.hour, start_time.minute),
+        duration_minutes=duration,
+    )
+
+
 def _settings_from_enabled_timer(timer: TimerSchedule | None) -> TimerSettings | None:
     """Return the schedule stored on the controller, or None when the timer is not armed."""
     if timer is None or not timer.enabled or timer.on_time is None or timer.off_time is None:
@@ -125,6 +165,16 @@ def _settings_from_enabled_timer(timer: TimerSchedule | None) -> TimerSettings |
         off_time=timer.off_time,
         sunrise_minutes=timer.sunrise_minutes,
         sunset_minutes=timer.sunset_minutes,
+    )
+
+
+def _settings_from_enabled_boost(boost: BoostSchedule | None) -> BoostSettings | None:
+    """Return the Boost schedule stored on the controller, or None when it is not armed."""
+    if boost is None or not boost.enabled or boost.start_time is None or boost.duration_minutes < 1:
+        return None
+    return BoostSettings(
+        start_time=boost.start_time,
+        duration_minutes=boost.duration_minutes,
     )
 
 
@@ -239,11 +289,15 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
         self._busy_warning_logged: bool = False
         self._last_poll_busy: bool = False
 
-        # A disabled timer stores nothing on the controller, so the schedule the
-        # user is editing lives here until the timer switch arms it.
+        # A disabled timer or Boost slot stores nothing on the controller, so the
+        # schedule the user is editing lives here until its switch arms it.
         self._timer_drafts: dict[TimerSlot, TimerSettings] = {
             1: DEFAULT_TIMER_SETTINGS,
             2: DEFAULT_TIMER_SETTINGS,
+        }
+        self._boost_drafts: dict[BoostSlot, BoostSettings] = {
+            1: DEFAULT_BOOST_SETTINGS,
+            2: DEFAULT_BOOST_SETTINGS,
         }
         self._timer_draft_store: Store[dict[str, Any]] = Store(
             hass,
@@ -387,26 +441,30 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
         self.async_update_listeners()
 
     async def async_load_timer_drafts(self) -> None:
-        """Load drafted timer schedules saved by an earlier run."""
+        """Load drafted timer and Boost schedules saved by an earlier run."""
         stored = await self._timer_draft_store.async_load()
         if not isinstance(stored, dict):
             return
         slots: tuple[TimerSlot, ...] = (1, 2)
         for slot in slots:
-            settings = _timer_settings_from_dict(stored.get(f"timer{slot}"))
-            if settings is not None:
-                self._timer_drafts[slot] = settings
+            timer_settings = _timer_settings_from_dict(stored.get(f"timer{slot}"))
+            if timer_settings is not None:
+                self._timer_drafts[slot] = timer_settings
+            boost_settings = _boost_settings_from_dict(stored.get(f"boost{slot}"))
+            if boost_settings is not None:
+                self._boost_drafts[slot] = boost_settings
 
     async def _async_save_timer_drafts(self) -> None:
-        await self._timer_draft_store.async_save(
-            {
-                f"timer{slot}": _timer_settings_to_dict(settings)
-                for slot, settings in self._timer_drafts.items()
-            }
-        )
+        data: dict[str, Any] = {
+            f"timer{slot}": _timer_settings_to_dict(settings)
+            for slot, settings in self._timer_drafts.items()
+        }
+        for slot, boost_settings in self._boost_drafts.items():
+            data[f"boost{slot}"] = _boost_settings_to_dict(boost_settings)
+        await self._timer_draft_store.async_save(data)
 
     async def _async_follow_device_timers(self, state: LightState | None) -> None:
-        """Keep each draft equal to its armed timer so disabling keeps the schedule."""
+        """Keep each draft equal to its armed schedule so disabling keeps it."""
         if state is None:
             return
         changed = False
@@ -419,6 +477,15 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
             if settings is not None and settings != self._timer_drafts[slot]:
                 self._timer_drafts[slot] = settings
                 changed = True
+        device_boosts: tuple[tuple[BoostSlot, BoostSchedule | None], ...] = (
+            (1, state.boost1),
+            (2, state.boost2),
+        )
+        for slot, boost in device_boosts:
+            boost_settings = _settings_from_enabled_boost(boost)
+            if boost_settings is not None and boost_settings != self._boost_drafts[slot]:
+                self._boost_drafts[slot] = boost_settings
+                changed = True
         if changed:
             await self._async_save_timer_drafts()
 
@@ -426,6 +493,95 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
         if self.data is None:
             return None
         return self.data.timer1 if slot == 1 else self.data.timer2
+
+    def _device_boost(self, slot: BoostSlot) -> BoostSchedule | None:
+        if self.data is None:
+            return None
+        return self.data.boost1 if slot == 1 else self.data.boost2
+
+    async def _async_read_required(
+        self,
+        action: Callable[[TwinstarClient], Awaitable[_T]],
+        *,
+        merge_state: Callable[[LightState, _T], LightState],
+        setting: str,
+    ) -> _T:
+        """Read a required setting from the controller, failing if it still does not reply."""
+        try:
+            return await self.async_execute_command(action, merge_state=merge_state)
+        except HomeAssistantError as err:
+            if isinstance(err.__cause__, NoReplyError):
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="state_unknown",
+                    translation_placeholders={"setting": setting},
+                ) from err.__cause__
+            raise
+
+    async def async_ensure_channels(self) -> ColorChannels:
+        """Return known RGBW channels, reading `colorvalues` first if currently unknown."""
+        if self.data is not None and self.data.channels is not None:
+            return self.data.channels
+        return await self._async_read_required(
+            lambda client: client.get_channels(),
+            merge_state=lambda base, channels: replace(base, channels=channels),
+            setting="color channels",
+        )
+
+    async def async_set_single_channel(
+        self,
+        channel: ChannelName,
+        value: int,
+    ) -> LightState:
+        """Update one RGBW channel while preserving the controller's other current channels."""
+        base = await self.async_ensure_channels()
+        updated = replace(base, **{channel: value})
+        return await self.async_set_channels(updated)
+
+    async def async_resolve_timer2_color_base(self) -> ColorChannels:
+        """Return base channels for a partial Timer 2 color update, reading first if unknown."""
+        t2c = self.data.timer2_color if self.data is not None else None
+        if t2c is None and self.capabilities.has_timer2_color:
+            try:
+                t2c = await self.async_execute_command(
+                    lambda client: client.get_timer2_color(),
+                    merge_state=lambda base, color: replace(base, timer2_color=color),
+                )
+            except HomeAssistantError as err:
+                if not isinstance(err.__cause__, NoReplyError):
+                    raise
+                t2c = None
+
+        if t2c is not None and t2c.enabled and t2c.channels is not None:
+            return t2c.channels
+
+        return await self.async_ensure_channels()
+
+    async def _async_ensure_timer(self, slot: TimerSlot) -> TimerSchedule:
+        """Return known timer state for a slot, reading from the controller if unknown."""
+        timer = self._device_timer(slot)
+        if timer is not None:
+            return timer
+        return await self._async_read_required(
+            lambda client: client.get_timer(slot),
+            merge_state=lambda base, schedule: (
+                replace(base, timer1=schedule) if slot == 1 else replace(base, timer2=schedule)
+            ),
+            setting=f"Timer {slot} schedule",
+        )
+
+    async def _async_ensure_boost(self, slot: BoostSlot) -> BoostSchedule:
+        """Return known Boost state for a slot, reading from the controller if unknown."""
+        boost = self._device_boost(slot)
+        if boost is not None:
+            return boost
+        return await self._async_read_required(
+            lambda client: client.get_boost_schedule(slot),
+            merge_state=lambda base, schedule: (
+                replace(base, boost1=schedule) if slot == 1 else replace(base, boost2=schedule)
+            ),
+            setting=f"Boost {slot} schedule",
+        )
 
     def timer_settings(self, slot: TimerSlot) -> TimerSettings | None:
         """Return the schedule to show for a timer.
@@ -438,6 +594,17 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
             return None
         return _settings_from_enabled_timer(timer) or self._timer_drafts[slot]
 
+    def boost_settings(self, slot: BoostSlot) -> BoostSettings | None:
+        """Return the schedule to show for a Boost slot.
+
+        An armed Boost slot shows what the controller stores. A disabled Boost
+        slot shows the draft. Returns None while the Boost state has not been read.
+        """
+        boost = self._device_boost(slot)
+        if boost is None:
+            return None
+        return _settings_from_enabled_boost(boost) or self._boost_drafts[slot]
+
     async def async_update_timer(
         self,
         slot: TimerSlot,
@@ -449,10 +616,11 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
     ) -> None:
         """Change part of a timer schedule.
 
-        An armed timer is rewritten on the controller. A disabled timer only
-        changes the draft, so editing a time never arms a schedule by itself.
+        Reads the slot first when its current state is unknown. An armed timer
+        is rewritten on the controller; a disabled timer only updates the draft.
         """
-        armed = _settings_from_enabled_timer(self._device_timer(slot))
+        timer = await self._async_ensure_timer(slot)
+        armed = _settings_from_enabled_timer(timer)
         base = armed or self._timer_drafts[slot]
         updated = TimerSettings(
             on_time=on_time if on_time is not None else base.on_time,
@@ -473,12 +641,53 @@ class TwinstarCoordinator(DataUpdateCoordinator[LightState]):
         self.async_update_listeners()
 
     async def async_enable_timer(self, slot: TimerSlot) -> None:
-        """Arm a timer with its current schedule (the draft when it was disabled)."""
-        settings = (
-            _settings_from_enabled_timer(self._device_timer(slot))
-            or self._timer_drafts[slot]
-        )
+        """Arm a timer with its current schedule (the draft when it was reported off)."""
+        timer = await self._async_ensure_timer(slot)
+        settings = _settings_from_enabled_timer(timer) or self._timer_drafts[slot]
         await self._async_write_timer(slot, settings)
+
+    async def async_update_boost(
+        self,
+        slot: BoostSlot,
+        *,
+        start_time: time | None = None,
+        duration_minutes: int | None = None,
+    ) -> None:
+        """Change part of a Boost schedule.
+
+        Reads the slot first when its current state is unknown. An armed Boost
+        slot is rewritten on the controller; a disabled slot only updates the draft.
+        """
+        boost = await self._async_ensure_boost(slot)
+        armed = _settings_from_enabled_boost(boost)
+        base = armed or self._boost_drafts[slot]
+        updated = BoostSettings(
+            start_time=start_time if start_time is not None else base.start_time,
+            duration_minutes=(
+                duration_minutes if duration_minutes is not None else base.duration_minutes
+            ),
+        )
+        if armed is not None:
+            await self.async_set_boost_schedule(
+                slot,
+                updated.start_time,
+                updated.duration_minutes,
+            )
+            return
+        if updated != self._boost_drafts[slot]:
+            self._boost_drafts[slot] = updated
+            await self._async_save_timer_drafts()
+        self.async_update_listeners()
+
+    async def async_enable_boost(self, slot: BoostSlot) -> None:
+        """Arm a Boost slot with its current schedule (the draft when it was reported off)."""
+        boost = await self._async_ensure_boost(slot)
+        settings = _settings_from_enabled_boost(boost) or self._boost_drafts[slot]
+        await self.async_set_boost_schedule(
+            slot,
+            settings.start_time,
+            settings.duration_minutes,
+        )
 
     async def _async_write_timer(self, slot: TimerSlot, settings: TimerSettings) -> None:
         if slot == 1:

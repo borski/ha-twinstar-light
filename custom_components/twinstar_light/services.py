@@ -13,7 +13,12 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import service
 from homeassistant.helpers.typing import VolDictType
@@ -125,6 +130,24 @@ async def _async_handle_set_timer(
             translation_key="unsupported_command",
         )
 
+    timer2_channels: ColorChannels | None = None
+    if has_color_channels and not disable_t2_color:
+        if all(key in call.data for key in color_keys):
+            timer2_channels = ColorChannels(
+                red=call.data[ATTR_COLOR_RED],
+                green=call.data[ATTR_COLOR_GREEN],
+                blue=call.data[ATTR_COLOR_BLUE],
+                white=call.data[ATTR_COLOR_WHITE],
+            )
+        else:
+            base_channels = await coordinator.async_resolve_timer2_color_base()
+            timer2_channels = ColorChannels(
+                red=call.data.get(ATTR_COLOR_RED, base_channels.red),
+                green=call.data.get(ATTR_COLOR_GREEN, base_channels.green),
+                blue=call.data.get(ATTR_COLOR_BLUE, base_channels.blue),
+                white=call.data.get(ATTR_COLOR_WHITE, base_channels.white),
+            )
+
     await coordinator.async_set_timer2(
         on_time,
         off_time,
@@ -134,25 +157,8 @@ async def _async_handle_set_timer(
 
     if disable_t2_color:
         await coordinator.async_set_timer2_color(None)
-    elif has_color_channels:
-        base_channels = ColorChannels(100, 100, 100, 100)
-        if coordinator.data is not None:
-            if (
-                coordinator.data.timer2_color is not None
-                and coordinator.data.timer2_color.enabled
-                and coordinator.data.timer2_color.channels is not None
-            ):
-                base_channels = coordinator.data.timer2_color.channels
-            elif coordinator.data.channels is not None:
-                base_channels = coordinator.data.channels
-
-        channels = ColorChannels(
-            red=call.data.get(ATTR_COLOR_RED, base_channels.red),
-            green=call.data.get(ATTR_COLOR_GREEN, base_channels.green),
-            blue=call.data.get(ATTR_COLOR_BLUE, base_channels.blue),
-            white=call.data.get(ATTR_COLOR_WHITE, base_channels.white),
-        )
-        await coordinator.async_set_timer2_color(channels)
+    elif timer2_channels is not None:
+        await coordinator.async_set_timer2_color(timer2_channels)
 
 
 async def _async_handle_set_boost_schedule(
@@ -184,7 +190,14 @@ async def _async_handle_send_raw_command(
     entity: TwinstarLightEntity,
     call: ServiceCall,
 ) -> ServiceResponse:
-    """Validate safety rules and send a raw ASCII command, returning its reply."""
+    """Require admin permissions, validate safety rules, and send a raw ASCII command."""
+    if call.context.user_id is not None:
+        user = await entity.hass.auth.async_get_user(call.context.user_id)
+        if user is None:
+            raise UnknownUser(context=call.context)
+        if not user.is_admin:
+            raise Unauthorized(context=call.context)
+
     command: str = call.data[ATTR_COMMAND]
     try:
         validate_safe_command(command)

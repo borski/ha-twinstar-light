@@ -5,13 +5,19 @@ from __future__ import annotations
 from datetime import datetime
 
 import pytest
+from homeassistant.auth.const import GROUP_ID_ADMIN, GROUP_ID_USER
 from homeassistant.components.light import DOMAIN as LIGHT_DOMAIN
 from homeassistant.components.number import DOMAIN as NUMBER_DOMAIN
 from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
 from homeassistant.components.time import DOMAIN as TIME_DOMAIN
-from homeassistant.const import ATTR_ENTITY_ID, STATE_ON, STATE_UNKNOWN
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.const import ATTR_ENTITY_ID, STATE_OFF, STATE_ON
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
@@ -262,9 +268,13 @@ async def test_set_boost_schedule_service_enable_disable_and_errors(
     entry, fake, light_id = await _setup_for_services(hass, ProductType.PRO_V3)
     mac = dr.format_mac(TEST_MAC)
     reg = er.async_get(hass)
+    b1_sw = reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_boost1")
+    b2_sw = reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_boost2")
     b1_start = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_boost1_start")
     b1_dur = reg.async_get_entity_id(NUMBER_DOMAIN, DOMAIN, f"{mac}_boost1_duration")
     b2_start = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_boost2_start")
+    assert b1_sw is not None
+    assert b2_sw is not None
     assert b1_start is not None
     assert b1_dur is not None
     assert b2_start is not None
@@ -283,6 +293,7 @@ async def test_set_boost_schedule_service_enable_disable_and_errors(
             blocking=True,
         )
         assert "BoostTime:1215_45" in fake.written_commands
+        assert hass.states.get(b1_sw).state == STATE_ON  # type: ignore[union-attr]
         assert hass.states.get(b1_start).state == "12:15:00"  # type: ignore[union-attr]
         assert hass.states.get(b1_dur).state == "45.0"  # type: ignore[union-attr]
 
@@ -299,9 +310,10 @@ async def test_set_boost_schedule_service_enable_disable_and_errors(
             blocking=True,
         )
         assert "BoostTime2:1630_30" in fake.written_commands
+        assert hass.states.get(b2_sw).state == STATE_ON  # type: ignore[union-attr]
         assert hass.states.get(b2_start).state == "16:30:00"  # type: ignore[union-attr]
 
-        # Disable slot 1 via enabled=False -> BoostOff1
+        # Disable slot 1 via enabled=False -> BoostOff1, switch off, draft stays visible
         fake.reset_logs()
         await hass.services.async_call(
             DOMAIN,
@@ -314,9 +326,10 @@ async def test_set_boost_schedule_service_enable_disable_and_errors(
             blocking=True,
         )
         assert "BoostOff1" in fake.written_commands
-        assert hass.states.get(b1_start).state == STATE_UNKNOWN  # type: ignore[union-attr]
+        assert hass.states.get(b1_sw).state == STATE_OFF  # type: ignore[union-attr]
+        assert hass.states.get(b1_start).state == "12:15:00"  # type: ignore[union-attr]
 
-        # Disable slot 2 via duration_minutes=0 -> BoostOff2
+        # Disable slot 2 via duration_minutes=0 -> BoostOff2, switch off, draft stays visible
         fake.reset_logs()
         await hass.services.async_call(
             DOMAIN,
@@ -329,7 +342,8 @@ async def test_set_boost_schedule_service_enable_disable_and_errors(
             blocking=True,
         )
         assert "BoostOff2" in fake.written_commands
-        assert hass.states.get(b2_start).state == STATE_UNKNOWN  # type: ignore[union-attr]
+        assert hass.states.get(b2_sw).state == STATE_OFF  # type: ignore[union-attr]
+        assert hass.states.get(b2_start).state == "16:30:00"  # type: ignore[union-attr]
 
     # Missing start_time/duration when enabled=True raises ServiceValidationError
     with pytest.raises(ServiceValidationError) as err_missing:
@@ -505,5 +519,150 @@ async def test_send_raw_command_rejects_invalid_commands_without_ble(
     assert err.value.translation_key == "invalid_raw_command"
     assert fake.connection_count == connections_before
     assert not fake.command_log
+
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_set_timer_partial_color_reads_before_writing_and_refuses_unknown(
+    hass: HomeAssistant,
+) -> None:
+    """Partial Timer 2 color must query the light when state is None and never fill 100%."""
+    fake = FakeTwinstarDevice(
+        "pro_v3",
+        address=TEST_MAC,
+        unanswered_queries={"colorvalues", "timer2color"},
+    )
+    fake.red, fake.green, fake.blue, fake.white = 30, 40, 50, 60
+    entry, fake, light_id = await _setup_for_services(hass, ProductType.PRO_V3, fake=fake)
+
+    with patch_fake_devices(fake):
+        # Still unanswered -> raises state_unknown without writing TOn2 or T2C
+        fake.reset_logs()
+        with pytest.raises(HomeAssistantError) as err:
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_SET_TIMER,
+                {
+                    "timer": 2,
+                    "on_time": "14:00:00",
+                    "off_time": "20:00:00",
+                    "color_red": 20,
+                },
+                target={ATTR_ENTITY_ID: light_id},
+                blocking=True,
+            )
+        assert err.value.translation_key == "state_unknown"
+        assert not any(cmd.startswith(("TOn2:", "T2C:")) for cmd in fake.written_commands)
+
+        # Full 4-channel color call succeeds even when previous color state is None
+        fake.reset_logs()
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_TIMER,
+            {
+                "timer": 2,
+                "on_time": "14:00:00",
+                "off_time": "20:00:00",
+                "color_red": 10,
+                "color_green": 20,
+                "color_blue": 30,
+                "color_white": 40,
+            },
+            target={ATTR_ENTITY_ID: light_id},
+            blocking=True,
+        )
+        assert "TOn2:1400_2000_0_0" in fake.written_commands
+        assert "T2C:ON:010:020:030:040" in fake.written_commands
+
+        # Reset readback to None, let timer2color stay silent, let colorvalues answer ->
+        # partial update reads colorvalues and uses real channels (30/40/50/60), not 100s
+        entry.runtime_data.data = entry.runtime_data.data.__class__()
+        fake.unanswered_queries.discard("colorvalues")
+        fake.reset_logs()
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_TIMER,
+            {
+                "timer": 2,
+                "on_time": "15:00:00",
+                "off_time": "21:00:00",
+                "color_red": 25,
+            },
+            target={ATTR_ENTITY_ID: light_id},
+            blocking=True,
+        )
+        assert "T2C:ON:025:040:050:060" in fake.written_commands
+
+        # If timer2color answers as enabled, partial update preserves the read Timer 2 color
+        entry.runtime_data.data = entry.runtime_data.data.__class__()
+        fake.unanswered_queries.clear()
+        fake.reset_logs()
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SET_TIMER,
+            {
+                "timer": 2,
+                "on_time": "15:00:00",
+                "off_time": "21:00:00",
+                "color_blue": 95,
+            },
+            target={ATTR_ENTITY_ID: light_id},
+            blocking=True,
+        )
+        assert "T2C:ON:025:040:095:060" in fake.written_commands
+
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_send_raw_command_requires_admin_user(
+    hass: HomeAssistant,
+) -> None:
+    """send_raw_command must reject non-admin and unknown users before touching BLE."""
+    entry, fake, light_id = await _setup_for_services(hass, ProductType.PRO_V3)
+    admin_user = await hass.auth.async_create_user("Admin User", group_ids=[GROUP_ID_ADMIN])
+    regular_user = await hass.auth.async_create_user("Regular User", group_ids=[GROUP_ID_USER])
+
+    with patch_fake_devices(fake):
+        # Non-admin user is rejected with Unauthorized without touching BLE
+        fake.reset_logs()
+        connections_before = fake.connection_count
+        with pytest.raises(Unauthorized):
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_SEND_RAW_COMMAND,
+                {"command": "version"},
+                target={ATTR_ENTITY_ID: light_id},
+                blocking=True,
+                return_response=True,
+                context=Context(user_id=regular_user.id),
+            )
+        assert fake.connection_count == connections_before
+        assert not fake.command_log
+
+        # Unknown user ID is rejected with UnknownUser without touching BLE
+        with pytest.raises(UnknownUser):
+            await hass.services.async_call(
+                DOMAIN,
+                SERVICE_SEND_RAW_COMMAND,
+                {"command": "version"},
+                target={ATTR_ENTITY_ID: light_id},
+                blocking=True,
+                return_response=True,
+                context=Context(user_id="missing-user-id"),
+            )
+        assert fake.connection_count == connections_before
+        assert not fake.command_log
+
+        # Admin user succeeds
+        resp = await hass.services.async_call(
+            DOMAIN,
+            SERVICE_SEND_RAW_COMMAND,
+            {"command": "version"},
+            target={ATTR_ENTITY_ID: light_id},
+            blocking=True,
+            return_response=True,
+            context=Context(user_id=admin_user.id),
+        )
+        assert resp == {light_id: {"reply": "VER:3.0.0_c2"}}
 
     await hass.config_entries.async_unload(entry.entry_id)

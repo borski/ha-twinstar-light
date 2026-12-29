@@ -7,7 +7,7 @@ import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, time
-from typing import Protocol, runtime_checkable
+from typing import Literal, Protocol, runtime_checkable
 
 from bleak import BleakClient
 from bleak.backends.device import BLEDevice
@@ -778,21 +778,67 @@ class TwinstarClient:
             finally:
                 await self._disconnect_locked()
 
-    async def get_version(self) -> FirmwareVersion:
-        """Query firmware version using the active or on-demand connection."""
+    async def _read_query[T](self, query: str, parser: Callable[[str], T]) -> T:
+        """Run one read-only query on the active or on-demand connection and parse it."""
         async with self._lock:
             self._cancel_idle_timer()
             self._activity_seq += 1
             try:
                 client = await self._ensure_connected_locked()
-                reply = await self._query_locked(client, QUERY_VERSION)
-                firmware = parse_version(reply)
-                self._record_firmware(firmware)
+                reply = await self._query_locked(client, query)
+                parsed = parser(reply)
+                self._unsupported_queries.discard(query)
             except BaseException:
                 await self._disconnect_locked()
                 raise
             self._schedule_idle_disconnect()
-            return firmware
+            return parsed
+
+    async def get_version(self) -> FirmwareVersion:
+        """Query firmware version using the active or on-demand connection."""
+        firmware = await self._read_query(QUERY_VERSION, parse_version)
+        self._record_firmware(firmware)
+        return firmware
+
+    async def get_channels(self) -> ColorChannels:
+        """Query current RGBW channel levels from `colorvalues`."""
+        if not self._capabilities.has_rgbw:
+            raise UnsupportedCommandError(
+                f"{self._capabilities.model_name} does not support RGBW channel control"
+            )
+        return await self._read_query(QUERY_COLOR, parse_color_values)
+
+    async def get_timer(self, slot: Literal[1, 2]) -> TimerSchedule:
+        """Query Timer 1 or Timer 2 state from `timerstate` or `timer2state`."""
+        if slot == 1:
+            if not self._capabilities.has_timer1:
+                raise UnsupportedCommandError(
+                    f"{self._capabilities.model_name} does not support Timer 1"
+                )
+            return await self._read_query(QUERY_TIMER1, parse_timer1_state)
+        if not self._capabilities.has_timer2:
+            raise UnsupportedCommandError(
+                f"{self._capabilities.model_name} does not support Timer 2"
+            )
+        return await self._read_query(QUERY_TIMER2, parse_timer2_state)
+
+    async def get_timer2_color(self) -> Timer2Color:
+        """Query Timer 2 custom color mix from `timer2color`."""
+        if not self._capabilities.has_timer2_color:
+            raise UnsupportedCommandError(
+                f"{self._capabilities.model_name} does not support Timer 2 custom color"
+            )
+        return await self._read_query(QUERY_TIMER2_COLOR, parse_timer2_color)
+
+    async def get_boost_schedule(self, slot: Literal[1, 2]) -> BoostSchedule:
+        """Query scheduled Boost slot 1 or 2 state from `booststate` or `boost2state`."""
+        if not self._capabilities.has_boost or slot > self._capabilities.boost_slots:
+            raise UnsupportedCommandError(
+                f"{self._capabilities.model_name} does not support Boost slot {slot}"
+            )
+        if slot == 1:
+            return await self._read_query(QUERY_BOOST1, parse_boost1_state)
+        return await self._read_query(QUERY_BOOST2, parse_boost2_state)
 
     async def read_reply_characteristic(self) -> str:
         """Read `0xfef4` without writing any command."""

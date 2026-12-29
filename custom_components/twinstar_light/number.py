@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from datetime import time
 from typing import Literal
 
 from homeassistant.components.number import NumberEntity, NumberMode
@@ -13,9 +11,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import TwinstarConfigEntry, TwinstarCoordinator
 from .entity import TwinstarEntity
-from .protocol import ColorChannels
-
-DEFAULT_BOOST_START = time(12, 0)
 
 _CHANNEL_DEFINITIONS: tuple[tuple[str, Literal["red", "green", "blue", "white"]], ...] = (
     ("red_channel", "red"),
@@ -90,14 +85,10 @@ class TwinstarChannelNumber(TwinstarEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         """Update this channel while preserving the other current RGBW channels."""
-        data = self.coordinator.data
-        base = (
-            data.channels
-            if data is not None and data.channels is not None
-            else ColorChannels(100, 100, 100, 100)
+        await self.coordinator.async_set_single_channel(
+            self._channel_attr,
+            round(value),
         )
-        updated = replace(base, **{self._channel_attr: round(value)})
-        await self.coordinator.async_set_channels(updated)
 
 
 class TwinstarTimerRampNumber(TwinstarEntity, NumberEntity):
@@ -170,30 +161,15 @@ class TwinstarBoostDurationNumber(TwinstarEntity, NumberEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Return the scheduled Boost duration in minutes from readback."""
-        data = self.coordinator.data
-        if data is None:
+        """Return the armed Boost duration, or the drafted duration while Boost is off."""
+        settings = self.coordinator.boost_settings(self._slot)
+        if settings is None:
             return None
-        schedule = data.boost1 if self._slot == 1 else data.boost2
-        if schedule is None or not schedule.enabled:
-            return None
-        return float(schedule.duration_minutes)
+        return float(settings.duration_minutes)
 
     async def async_set_native_value(self, value: float) -> None:
-        """Write the full Boost schedule with the updated duration."""
-        data = self.coordinator.data
-        schedule = (
-            (data.boost1 if self._slot == 1 else data.boost2)
-            if data is not None
-            else None
-        )
-        start_time = (
-            schedule.start_time
-            if schedule is not None and schedule.enabled and schedule.start_time is not None
-            else DEFAULT_BOOST_START
-        )
-        await self.coordinator.async_set_boost_schedule(
+        """Change the Boost duration. Only an armed Boost slot is written to the controller."""
+        await self.coordinator.async_update_boost(
             self._slot,
-            start_time,
-            round(value),
+            duration_minutes=round(value),
         )

@@ -2,9 +2,16 @@
 
 All notable changes to this project are documented in this file.
 
-## [Unreleased]
+## [0.1.2] (2026-12-28)
+
+### Security
+- Restricted `twinstar_light.send_raw_command` to Home Assistant administrators. Non-admin users now receive an `Unauthorized` error, and unknown user contexts receive `UnknownUser`.
+
+### Added
+- Scheduled Boost enable/disable switches (`Boost 1` and `Boost 2` per model capabilities) with persisted draft schedules, matching the Timer 1 and Timer 2 draft behavior introduced in 0.1.1. Editing a Boost start time or duration while Boost is off now updates the saved draft in Home Assistant instead of immediately arming a daily Boost on the light.
 
 ### Fixed
+- Entities and services no longer backfill fabricated defaults when the controller has not reported the current setting (`None`). Single RGBW channel edits, partial Timer 2 color updates in `twinstar_light.set_timer`, timer edits and arming, and Boost edits and arming now query the controller directly first and raise a `HomeAssistantError` if the light still does not reply, preventing accidental overwrites of settings configured in the Twinstar app.
 - Turning the light on without a brightness now reads the brightness back. After a timer's sunset the light reports brightness 0 while off, so the light entity showed 0% until the next poll even though the light had come back at its remembered level.
 
 ### Tested

@@ -51,7 +51,9 @@ from custom_components.twinstar_light.const import (
     MANUFACTURER,
 )
 from custom_components.twinstar_light.coordinator import (
+    DEFAULT_BOOST_SETTINGS,
     DEFAULT_TIMER_SETTINGS,
+    _boost_settings_from_dict,
     _timer_settings_from_dict,
     timer_draft_storage_key,
 )
@@ -69,13 +71,13 @@ from custom_components.twinstar_light.protocol import (
     device_brightness_to_ha,
 )
 from custom_components.twinstar_light.sensor import TwinstarLiveDurationSensor
-from custom_components.twinstar_light.switch import TwinstarTimerSwitch
+from custom_components.twinstar_light.switch import TwinstarBoostSwitch, TwinstarTimerSwitch
 from custom_components.twinstar_light.time import (
     TwinstarBoostStartTimeEntity,
     TwinstarTimerTimeEntity,
 )
 from tests.conftest import TEST_MAC, make_service_info, patch_fake_devices
-from tests.fake_twinstar import FakeTimerState, FakeTwinstarDevice
+from tests.fake_twinstar import FakeBoostSlotState, FakeTimerState, FakeTwinstarDevice
 
 pytestmark = pytest.mark.usefixtures("enable_bluetooth", "fast_twinstar_client")
 
@@ -131,9 +133,9 @@ def _expected_suffixes_for_model(product_type: ProductType) -> set[str]:
     if caps.has_timer2:
         suffixes.update({"timer2", "timer2_on", "timer2_off", "timer2_sunrise", "timer2_sunset"})
     if caps.has_boost and caps.boost_slots >= 1:
-        suffixes.update({"boost1_start", "boost1_duration"})
+        suffixes.update({"boost1", "boost1_start", "boost1_duration"})
     if caps.has_boost and caps.boost_slots >= 2:
-        suffixes.update({"boost2_start", "boost2_duration"})
+        suffixes.update({"boost2", "boost2_start", "boost2_duration"})
     if caps.protocol_version >= 2:
         suffixes.add("lighting_time_remaining")
         if caps.has_boost:
@@ -820,61 +822,123 @@ async def test_timer_draft_follows_schedule_set_outside_home_assistant(
     await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_boost_start_times_and_durations(hass: HomeAssistant) -> None:
-    """Test Boost 1/2 start time and duration entities. There is no manual Boost switch."""
+async def test_boost_switches_drafts_start_times_and_durations(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Test Boost 1/2 switches and drafts. Editing while off never arms Boost."""
     entry, fake = await _setup_model(hass, ProductType.PRO_V3)
     mac = dr.format_mac(TEST_MAC)
     reg = er.async_get(hass)
 
     assert reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_boost") is None
+    b1_sw = reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_boost1")
+    b2_sw = reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_boost2")
     b1_start = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_boost1_start")
     b2_start = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_boost2_start")
     b1_dur = reg.async_get_entity_id(NUMBER_DOMAIN, DOMAIN, f"{mac}_boost1_duration")
     b2_dur = reg.async_get_entity_id(NUMBER_DOMAIN, DOMAIN, f"{mac}_boost2_duration")
     brem_sensor = reg.async_get_entity_id("sensor", DOMAIN, f"{mac}_boost_time_remaining")
+    assert b1_sw is not None
+    assert b2_sw is not None
     assert b1_start is not None
     assert b2_start is not None
     assert b1_dur is not None
     assert b2_dur is not None
     assert brem_sensor is not None
 
-    assert hass.states.get(b1_start).state == STATE_UNKNOWN  # type: ignore[union-attr]
-    assert hass.states.get(b1_dur).state == STATE_UNKNOWN  # type: ignore[union-attr]
+    # Initially both Boost slots are off -> switches off, time/duration show defaults
+    assert hass.states.get(b1_sw).state == STATE_OFF  # type: ignore[union-attr]
+    assert hass.states.get(b2_sw).state == STATE_OFF  # type: ignore[union-attr]
+    assert hass.states.get(b1_start).state == "12:00:00"  # type: ignore[union-attr]
+    assert hass.states.get(b1_dur).state == "30.0"  # type: ignore[union-attr]
 
     with patch_fake_devices(fake):
-        # Boost 1 start from NONE -> uses default 30 min duration
+        # Draft Boost 1 start and duration while off -> nothing written to the light
+        fake.reset_logs()
         await hass.services.async_call(
             TIME_DOMAIN,
             TIME_SET_VALUE,
             {ATTR_ENTITY_ID: b1_start, TIME_ATTR_TIME: "11:30:00"},
             blocking=True,
         )
-        assert "BoostTime:1130_30" in fake.written_commands
-        assert hass.states.get(b1_start).state == "11:30:00"  # type: ignore[union-attr]
-        assert hass.states.get(b1_dur).state == "30.0"  # type: ignore[union-attr]
-
-        # Boost 1 duration preserves start time 11:30
         await hass.services.async_call(
             NUMBER_DOMAIN,
             NUMBER_SET_VALUE,
             {ATTR_ENTITY_ID: b1_dur, NUMBER_ATTR_VALUE: 45},
             blocking=True,
         )
-        assert "BoostTime:1130_45" in fake.written_commands
+        assert fake.written_commands == []
+        assert fake.boost1.enabled is False
+        assert hass.states.get(b1_sw).state == STATE_OFF  # type: ignore[union-attr]
+        assert hass.states.get(b1_start).state == "11:30:00"  # type: ignore[union-attr]
         assert hass.states.get(b1_dur).state == "45.0"  # type: ignore[union-attr]
 
-        # Boost 2 duration from NONE -> uses default 12:00 start time
+        # Draft survives reload
+        key = timer_draft_storage_key(entry.entry_id)
+        assert hass_storage[key]["data"]["boost1"] == {
+            "start_time": "11:30",
+            "duration_minutes": 45,
+        }
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert hass.states.get(b1_sw).state == STATE_OFF  # type: ignore[union-attr]
+        assert hass.states.get(b1_start).state == "11:30:00"  # type: ignore[union-attr]
+        assert hass.states.get(b1_dur).state == "45.0"  # type: ignore[union-attr]
+
+        # Turning Boost 1 switch on arms the drafted schedule
+        fake.reset_logs()
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: b1_sw},
+            blocking=True,
+        )
+        assert "BoostTime:1130_45" in fake.written_commands
+        assert hass.states.get(b1_sw).state == STATE_ON  # type: ignore[union-attr]
+
+        # Editing duration and start time while armed writes right away
+        fake.reset_logs()
+        await hass.services.async_call(
+            NUMBER_DOMAIN,
+            NUMBER_SET_VALUE,
+            {ATTR_ENTITY_ID: b1_dur, NUMBER_ATTR_VALUE: 60},
+            blocking=True,
+        )
+        assert "BoostTime:1130_60" in fake.written_commands
+        assert hass.states.get(b1_dur).state == "60.0"  # type: ignore[union-attr]
+
+        # Turning Boost 1 switch off sends BoostOff1 and keeps the draft visible
+        fake.reset_logs()
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_OFF,
+            {ATTR_ENTITY_ID: b1_sw},
+            blocking=True,
+        )
+        assert "BoostOff1" in fake.written_commands
+        assert hass.states.get(b1_sw).state == STATE_OFF  # type: ignore[union-attr]
+        assert hass.states.get(b1_start).state == "11:30:00"  # type: ignore[union-attr]
+        assert hass.states.get(b1_dur).state == "60.0"  # type: ignore[union-attr]
+
+        # Boost 2 draft then arm, then edit start while armed
+        fake.reset_logs()
         await hass.services.async_call(
             NUMBER_DOMAIN,
             NUMBER_SET_VALUE,
             {ATTR_ENTITY_ID: b2_dur, NUMBER_ATTR_VALUE: 60},
             blocking=True,
         )
+        assert fake.written_commands == []
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: b2_sw},
+            blocking=True,
+        )
         assert "BoostTime2:1200_60" in fake.written_commands
-        assert hass.states.get(b2_start).state == "12:00:00"  # type: ignore[union-attr]
-        assert hass.states.get(b2_dur).state == "60.0"  # type: ignore[union-attr]
+        assert hass.states.get(b2_sw).state == STATE_ON  # type: ignore[union-attr]
 
-        # Boost 2 start preserves duration 60
         await hass.services.async_call(
             TIME_DOMAIN,
             TIME_SET_VALUE,
@@ -883,6 +947,172 @@ async def test_boost_start_times_and_durations(hass: HomeAssistant) -> None:
         )
         assert "BoostTime2:1515_60" in fake.written_commands
         assert hass.states.get(b2_start).state == "15:15:00"  # type: ignore[union-attr]
+
+        # Boost draft follows a schedule set outside HA in the Twinstar app
+        fake.boost1 = FakeBoostSlotState(enabled=True, start_hhmm="1345", duration_minutes=25)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(b1_sw).state == STATE_ON  # type: ignore[union-attr]
+        assert hass.states.get(b1_start).state == "13:45:00"  # type: ignore[union-attr]
+        assert hass.states.get(b1_dur).state == "25.0"  # type: ignore[union-attr]
+
+        fake.boost1 = FakeBoostSlotState()
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(b1_sw).state == STATE_OFF  # type: ignore[union-attr]
+        assert hass.states.get(b1_start).state == "13:45:00"  # type: ignore[union-attr]
+        assert hass.states.get(b1_dur).state == "25.0"  # type: ignore[union-attr]
+
+    # Malformed boost draft storage helpers
+    assert _boost_settings_from_dict("nope") is None
+    assert _boost_settings_from_dict({"start_time": "12:00"}) is None
+    assert _boost_settings_from_dict({"start_time": "25:99", "duration_minutes": 30}) is None
+    assert _boost_settings_from_dict({"start_time": "12:00", "duration_minutes": True}) is None
+    assert _boost_settings_from_dict({"start_time": "12:00", "duration_minutes": 0}) is None
+    assert _boost_settings_from_dict({"start_time": "12:00", "duration_minutes": 1441}) is None
+    assert DEFAULT_BOOST_SETTINGS.duration_minutes == 30
+
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_unknown_state_reads_before_writing_and_refuses_silent_defaults(
+    hass: HomeAssistant,
+) -> None:
+    """Writes when a setting is None must query the light first and never backfill defaults."""
+    fake = FakeTwinstarDevice(
+        "pro_v3",
+        address=TEST_MAC,
+        unanswered_queries={"colorvalues", "timerstate", "booststate", "timer2color"},
+    )
+    fake.red, fake.green, fake.blue, fake.white = 40, 50, 60, 70
+    fake.timer1 = FakeTimerState(
+        enabled=True,
+        on_hhmm="1030",
+        off_hhmm="1830",
+        sunrise=15,
+        sunset=20,
+    )
+    fake.boost1 = FakeBoostSlotState(enabled=True, start_hhmm="1300", duration_minutes=50)
+
+    entry, fake = await _setup_model(hass, ProductType.PRO_V3, fake=fake)
+    mac = dr.format_mac(TEST_MAC)
+    reg = er.async_get(hass)
+    red_id = reg.async_get_entity_id(NUMBER_DOMAIN, DOMAIN, f"{mac}_red_channel")
+    t1_sw = reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_timer1")
+    t1_on = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_timer1_on")
+    b1_sw = reg.async_get_entity_id(SWITCH_DOMAIN, DOMAIN, f"{mac}_boost1")
+    b1_start = reg.async_get_entity_id(TIME_DOMAIN, DOMAIN, f"{mac}_boost1_start")
+    b1_dur = reg.async_get_entity_id(NUMBER_DOMAIN, DOMAIN, f"{mac}_boost1_duration")
+    assert red_id is not None
+    assert t1_sw is not None
+    assert t1_on is not None
+    assert b1_sw is not None
+    assert b1_start is not None
+    assert b1_dur is not None
+
+    # All four unanswered queries stay None -> entities report unknown
+    assert hass.states.get(red_id).state == STATE_UNKNOWN  # type: ignore[union-attr]
+    assert hass.states.get(t1_sw).state == STATE_UNKNOWN  # type: ignore[union-attr]
+    assert hass.states.get(t1_on).state == STATE_UNKNOWN  # type: ignore[union-attr]
+    assert hass.states.get(b1_sw).state == STATE_UNKNOWN  # type: ignore[union-attr]
+    assert hass.states.get(b1_start).state == STATE_UNKNOWN  # type: ignore[union-attr]
+    assert hass.states.get(b1_dur).state == STATE_UNKNOWN  # type: ignore[union-attr]
+
+    with patch_fake_devices(fake):
+        # While still unanswered, every write fails with state_unknown and writes nothing
+        fake.reset_logs()
+        with pytest.raises(HomeAssistantError) as err_ch:
+            await hass.services.async_call(
+                NUMBER_DOMAIN,
+                NUMBER_SET_VALUE,
+                {ATTR_ENTITY_ID: red_id, NUMBER_ATTR_VALUE: 25},
+                blocking=True,
+            )
+        assert err_ch.value.translation_key == "state_unknown"
+        assert fake.red == 40
+        assert (fake.green, fake.blue, fake.white) == (50, 60, 70)
+
+        with pytest.raises(HomeAssistantError) as err_t1:
+            await hass.services.async_call(
+                SWITCH_DOMAIN,
+                SERVICE_TURN_ON,
+                {ATTR_ENTITY_ID: t1_sw},
+                blocking=True,
+            )
+        assert err_t1.value.translation_key == "state_unknown"
+        assert fake.timer1.on_hhmm == "1030"
+
+        with pytest.raises(HomeAssistantError) as err_t1_edit:
+            await hass.services.async_call(
+                TIME_DOMAIN,
+                TIME_SET_VALUE,
+                {ATTR_ENTITY_ID: t1_on, TIME_ATTR_TIME: "11:00:00"},
+                blocking=True,
+            )
+        assert err_t1_edit.value.translation_key == "state_unknown"
+        assert fake.timer1.on_hhmm == "1030"
+
+        with pytest.raises(HomeAssistantError) as err_b1_sw:
+            await hass.services.async_call(
+                SWITCH_DOMAIN,
+                SERVICE_TURN_ON,
+                {ATTR_ENTITY_ID: b1_sw},
+                blocking=True,
+            )
+        assert err_b1_sw.value.translation_key == "state_unknown"
+        assert fake.boost1.start_hhmm == "1300"
+
+        with pytest.raises(HomeAssistantError) as err_b1_dur:
+            await hass.services.async_call(
+                NUMBER_DOMAIN,
+                NUMBER_SET_VALUE,
+                {ATTR_ENTITY_ID: b1_dur, NUMBER_ATTR_VALUE: 40},
+                blocking=True,
+            )
+        assert err_b1_dur.value.translation_key == "state_unknown"
+        assert fake.boost1.duration_minutes == 50
+
+        with pytest.raises(HomeAssistantError) as err_b1_start:
+            await hass.services.async_call(
+                TIME_DOMAIN,
+                TIME_SET_VALUE,
+                {ATTR_ENTITY_ID: b1_start, TIME_ATTR_TIME: "14:00:00"},
+                blocking=True,
+            )
+        assert err_b1_start.value.translation_key == "state_unknown"
+        assert fake.boost1.start_hhmm == "1300"
+
+        # Once the light starts answering again, each write reads first and preserves app settings
+        fake.unanswered_queries.clear()
+        fake.reset_logs()
+        await hass.services.async_call(
+            NUMBER_DOMAIN,
+            NUMBER_SET_VALUE,
+            {ATTR_ENTITY_ID: red_id, NUMBER_ATTR_VALUE: 25},
+            blocking=True,
+        )
+        assert "colorvalues" not in entry.runtime_data.client.unsupported_queries
+        assert (fake.red, fake.green, fake.blue, fake.white) == (25, 50, 60, 70)
+
+        fake.reset_logs()
+        await hass.services.async_call(
+            SWITCH_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: t1_sw},
+            blocking=True,
+        )
+        assert "TOn:1030_1830_15_20" in fake.written_commands
+        assert "TOn:0900_1700_30_30" not in fake.written_commands
+
+        fake.reset_logs()
+        await hass.services.async_call(
+            NUMBER_DOMAIN,
+            NUMBER_SET_VALUE,
+            {ATTR_ENTITY_ID: b1_dur, NUMBER_ATTR_VALUE: 40},
+            blocking=True,
+        )
+        assert "BoostTime:1300_40" in fake.written_commands
+        assert "BoostTime:1200_40" not in fake.written_commands
 
     await hass.config_entries.async_unload(entry.entry_id)
 
@@ -1040,6 +1270,9 @@ async def test_entity_properties_handle_none_coordinator_data(
     timer_sw = TwinstarTimerSwitch(coordinator, slot=1)
     assert timer_sw.is_on is None
 
+    boost_sw = TwinstarBoostSwitch(coordinator, slot=1)
+    assert boost_sw.is_on is None
+
     timer_time = TwinstarTimerTimeEntity(coordinator, slot=1, boundary="on")
     assert timer_time.native_value is None
 
@@ -1053,11 +1286,12 @@ async def test_entity_properties_handle_none_coordinator_data(
     )
     assert live_sensor.native_value is None
 
-    # Setting a channel number when coordinator.data is None uses 100/100/100/100 base safely
+    # Setting a channel number when coordinator.data is None reads colorvalues first
+    fake.green, fake.blue, fake.white = 60, 70, 80
     with patch_fake_devices(fake):
         await channel_num.async_set_native_value(55.0)
         assert fake.red == 55
-        assert (fake.green, fake.blue, fake.white) == (100, 100, 100)
+        assert (fake.green, fake.blue, fake.white) == (60, 70, 80)
 
     await hass.config_entries.async_unload(entry.entry_id)
 

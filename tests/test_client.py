@@ -848,6 +848,59 @@ async def test_default_connect_paths_mocked(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.mark.asyncio
+async def test_targeted_read_helpers_and_capability_guards() -> None:
+    """Targeted read helpers bypass unsupported cache, clear it on reply, and enforce caps."""
+    fake = FakeTwinstarDevice(
+        "pro_v3",
+        unanswered_queries={"colorvalues", "timerstate", "timer2state", "timer2color", "booststate", "boost2state"},
+    )
+    fake.red, fake.green, fake.blue, fake.white = 20, 30, 40, 50
+    client = _make_client(fake, ProductType.PRO_V3)
+
+    # Initial poll caches all six queries as unsupported
+    await client.poll_state()
+    assert {"colorvalues", "timerstate", "timer2state", "timer2color", "booststate", "boost2state"} <= client.unsupported_queries
+
+    # While still silent, each read helper raises NoReplyError
+    with pytest.raises(NoReplyError):
+        await client.get_channels()
+    with pytest.raises(NoReplyError):
+        await client.get_timer(1)
+    with pytest.raises(NoReplyError):
+        await client.get_timer(2)
+    with pytest.raises(NoReplyError):
+        await client.get_timer2_color()
+    with pytest.raises(NoReplyError):
+        await client.get_boost_schedule(1)
+    with pytest.raises(NoReplyError):
+        await client.get_boost_schedule(2)
+
+    # Once the controller responds, each helper succeeds and removes the query from unsupported_queries
+    fake.unanswered_queries.clear()
+    assert await client.get_channels() == ColorChannels(20, 30, 40, 50)
+    assert (await client.get_timer(1)).enabled is False
+    assert (await client.get_timer(2)).enabled is False
+    assert (await client.get_timer2_color()).enabled is False
+    assert (await client.get_boost_schedule(1)).enabled is False
+    assert (await client.get_boost_schedule(2)).enabled is False
+    assert not ({"colorvalues", "timerstate", "timer2state", "timer2color", "booststate", "boost2state"} & client.unsupported_queries)
+    await client.disconnect()
+
+    # Capability guards reject unsupported features before touching BLE
+    fake_v1 = FakeTwinstarDevice("standard_v1")
+    client_v1 = _make_client(fake_v1, ProductType.STANDARD_V1)
+    with pytest.raises(UnsupportedCommandError):
+        await client_v1.get_channels()
+    with pytest.raises(UnsupportedCommandError):
+        await client_v1.get_timer(2)
+    with pytest.raises(UnsupportedCommandError):
+        await client_v1.get_timer2_color()
+    with pytest.raises(UnsupportedCommandError):
+        await client_v1.get_boost_schedule(1)
+    assert fake_v1.connection_count == 0
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "operation",
     [

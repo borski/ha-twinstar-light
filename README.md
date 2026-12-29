@@ -87,7 +87,7 @@ Entities are created strictly according to your controller's capabilities. Entit
 | `switch` | Timer 1, Timer 2 | Per capability table | Turning it on sends the schedule shown by the time and ramp entities. Turning it off clears the timer on the light and keeps the schedule in Home Assistant. Updating Timer 1 automatically checks and restores Timer 2 if the firmware clears it. |
 | `time` | Timer 1 on/off, Timer 2 on/off | Per capability table | Start and end times for each timer. While the timer is off, edits are saved in Home Assistant and nothing is sent to the light. While it is on, each edit is written right away. A new device starts at 09:00 to 17:00. |
 | `number` | Timer 1 and Timer 2 sunrise/sunset (0 to 60 min) | Per capability table | Ramp durations in minutes. Same rule as the times. A new device starts at 30 minutes each. |
-| `time`, `number` | Boost 1 and Boost 2 start time and duration | Pro v1 (1 slot), Pro v2 to v4 (2 slots) | Scheduled Boost start time and duration in minutes. |
+| `switch`, `time`, `number` | Boost 1 and Boost 2 switch, start time, and duration | Pro v1 (1 slot), Pro v2 to v4 (2 slots) | Scheduled Boost enable/disable switch, start time, and duration in minutes. Same draft rule as timers: edits while off are saved in Home Assistant and nothing is sent until the Boost switch turns on. A new device starts at 12:00 for 30 minutes. |
 | `sensor` | Firmware version (diagnostic) | All | Reported by the controller's `version` query. |
 | `sensor` | Lighting time remaining, Boost time remaining | Models answering `livestatus` | Remaining minutes from `LREM` and `BREM`. |
 | `sensor` | Signal strength (diagnostic, disabled by default) | All | RSSI from passive Bluetooth advertisements. |
@@ -99,7 +99,7 @@ The integration registers three actions under the `twinstar_light` domain:
 
 - **`twinstar_light.set_timer`**: Set Timer 1 or Timer 2 in one call with on time, off time, sunrise minutes, sunset minutes, and an optional RGBW color mix for Timer 2.
 - **`twinstar_light.set_boost_schedule`**: Configure or disable scheduled Boost slot 1 or slot 2 (start time and duration in minutes).
-- **`twinstar_light.send_raw_command`**: Advanced diagnostic action that sends a single ASCII command and returns the raw reply. Commands starting with `OTA:` or `PCut`, as well as factory reset commands (`TOffAll`, `SCH:RESET`), are blocked for safety.
+- **`twinstar_light.send_raw_command`**: Administrator-only diagnostic action that sends a single ASCII command and returns the raw reply. Commands starting with `OTA:` or `PCut`, as well as factory reset commands (`TOffAll`, `SCH:RESET`), are blocked for safety.
 
 ## Out of Scope for v1
 

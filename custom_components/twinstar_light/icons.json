@@ -54,6 +54,12 @@
       },
       "timer2": {
         "default": "mdi:calendar-clock"
+      },
+      "boost1": {
+        "default": "mdi:flash-outline"
+      },
+      "boost2": {
+        "default": "mdi:flash-outline"
       }
     },
     "time": {

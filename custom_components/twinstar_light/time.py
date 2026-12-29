@@ -13,8 +13,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import TwinstarConfigEntry, TwinstarCoordinator
 from .entity import TwinstarEntity
 
-DEFAULT_BOOST_DURATION = 30
-
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -100,27 +98,13 @@ class TwinstarBoostStartTimeEntity(TwinstarEntity, TimeEntity):
 
     @property
     def native_value(self) -> time | None:
-        """Return the Boost start time from controller readback."""
-        data = self.coordinator.data
-        if data is None:
+        """Return the armed Boost start time, or the drafted start time while Boost is off."""
+        settings = self.coordinator.boost_settings(self._slot)
+        if settings is None:
             return None
-        schedule = data.boost1 if self._slot == 1 else data.boost2
-        if schedule is None or not schedule.enabled:
-            return None
-        return schedule.start_time
+        return settings.start_time
 
     async def async_set_value(self, value: time) -> None:
-        """Write the full Boost schedule with the updated start time."""
+        """Change the Boost start time. Only an armed Boost slot is written to the controller."""
         normalized = time(value.hour, value.minute)
-        data = self.coordinator.data
-        schedule = (
-            (data.boost1 if self._slot == 1 else data.boost2)
-            if data is not None
-            else None
-        )
-        duration = (
-            schedule.duration_minutes
-            if schedule is not None and schedule.enabled and schedule.duration_minutes >= 1
-            else DEFAULT_BOOST_DURATION
-        )
-        await self.coordinator.async_set_boost_schedule(self._slot, normalized, duration)
+        await self.coordinator.async_update_boost(self._slot, start_time=normalized)
